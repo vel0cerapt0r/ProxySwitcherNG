@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "ProxySwitcherNG Browser Bridge",
+  "version": "1.0.0",
+  "description": "Подключает Chrome и Edge к локальному шлюзу ProxySwitcherNG, не изменяя другие расширения.",
+  "permissions": ["proxy", "alarms", "storage"],
+  "host_permissions": ["http://127.0.0.1:17892/*"],
+  "background": { "service_worker": "service_worker.js" },
+  "action": {
+    "default_title": "ProxySwitcherNG",
+    "default_popup": "popup.html"
+  }
+}
