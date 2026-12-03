@@ -9,13 +9,16 @@ echo   ProxySwitcherNG 1.6.13 вЂ” СЃР±РѕСЂРєР° Windows EXE
 echo ============================================
 echo.
 
-where py >nul 2>nul
+where python >nul 2>nul
 if errorlevel 1 (
-    echo [РћРЁРР‘РљРђ] РќРµ РЅР°Р№РґРµРЅ Python 3.10+.
-    echo РЈСЃС‚Р°РЅРѕРІРёС‚Рµ Python x64 СЃ https://www.python.org/downloads/ Рё РІРєР»СЋС‡РёС‚Рµ Add python.exe to PATH.
+    echo [ERROR] Python 3.11 x64 not found in PATH.
     goto :fail
 )
-py -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)"
+python -c "import sys; raise SystemExit(0 if sys.version_info[:2] == (3,11) else 1)"
+if errorlevel 1 (
+    echo [ERROR] Build requires Python 3.11 x64. Use the Python selected by the build environment.
+    goto :fail
+)
 if errorlevel 1 (
     echo [РћРЁРР‘РљРђ] РўСЂРµР±СѓРµС‚СЃСЏ Python 3.10 РёР»Рё РЅРѕРІРµРµ.
     goto :fail
@@ -23,7 +26,7 @@ if errorlevel 1 (
 
 if not exist ".venv\Scripts\python.exe" (
     echo [1/7] РЎРѕР·РґР°СЋ РІРёСЂС‚СѓР°Р»СЊРЅРѕРµ РѕРєСЂСѓР¶РµРЅРёРµ...
-    py -3 -m venv .venv
+    python -m venv .venv
     if errorlevel 1 goto :venv_error
 )
 call ".venv\Scripts\activate.bat"
@@ -54,7 +57,7 @@ if exist dist rmdir /s /q dist
 if exist ProxySwitcherNG.spec del /q ProxySwitcherNG.spec
 
 echo [7/7] РЎРѕР±РёСЂР°СЋ EXE (РЅРµСЃРєРѕР»СЊРєРѕ РјРёРЅСѓС‚)...
-pyinstaller --noconfirm --clean --onedir --noupx --windowed ^
+python -m PyInstaller --noconfirm --clean --onedir --noupx --windowed ^
     --name ProxySwitcherNG ^
     --icon assets\icon.ico ^
     --version-file version_info.txt ^
