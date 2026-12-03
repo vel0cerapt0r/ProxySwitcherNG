@@ -1,4 +1,4 @@
-﻿name: Build ProxySwitcherNG for Windows
+name: Build ProxySwitcherNG for Windows
 
 on:
   workflow_dispatch:
@@ -38,17 +38,17 @@ jobs:
         shell: cmd
         run: call build.bat
 
-      - name: Install Inno Setup 7
+      - name: Install Inno Setup
         shell: pwsh
         run: |
-          $installer = Join-Path $env:TEMP 'innosetup-7.1.1-x64.exe'
-          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile $installer
-          $signature = Get-AuthenticodeSignature $installer
-          if ($signature.Status -ne 'Valid') { throw "Inno Setup signature check failed: $($signature.Status)" }
-          Start-Process -FilePath $installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER' -Wait
-          $compiler = Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 7\ISCC.exe'
-          if (-not (Test-Path $compiler)) { $compiler = Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe' }
-          if (-not (Test-Path $compiler)) { throw 'ISCC.exe not found after Inno Setup installation' }
+          choco install innosetup --yes --no-progress
+          $candidates = @(
+            (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+            (Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe')
+          )
+          $compiler = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $compiler) { throw 'ISCC.exe not found after installing Inno Setup' }
           "INNO_COMPILER=$compiler" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Build installer
