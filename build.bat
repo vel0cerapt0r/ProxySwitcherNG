@@ -19,11 +19,6 @@ if errorlevel 1 (
     echo [ERROR] Build requires Python 3.11 x64. Use the Python selected by the build environment.
     goto :fail
 )
-if errorlevel 1 (
-    echo [РћРЁРР‘РљРђ] РўСЂРµР±СѓРµС‚СЃСЏ Python 3.10 РёР»Рё РЅРѕРІРµРµ.
-    goto :fail
-)
-
 if not exist ".venv\Scripts\python.exe" (
     echo [1/7] РЎРѕР·РґР°СЋ РІРёСЂС‚СѓР°Р»СЊРЅРѕРµ РѕРєСЂСѓР¶РµРЅРёРµ...
     python -m venv .venv
@@ -31,6 +26,11 @@ if not exist ".venv\Scripts\python.exe" (
 )
 call ".venv\Scripts\activate.bat"
 if errorlevel 1 goto :venv_error
+python -c "import sys; raise SystemExit(0 if sys.version_info[:2] == (3,11) else 1)"
+if errorlevel 1 (
+    echo [ERROR] The virtual environment is not Python 3.11. Recreate .venv with Python 3.11 before building.
+    goto :fail
+)
 
 echo [2/7] РЈСЃС‚Р°РЅР°РІР»РёРІР°СЋ Р·Р°РІРёСЃРёРјРѕСЃС‚Рё Рё PyInstaller...
 python -m pip install --upgrade pip
