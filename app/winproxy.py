@@ -152,6 +152,27 @@ class SystemProxy:
             self.last_error = str(exc)
             return False
 
+    def apply_gateway(self, host: str, port: int) -> tuple[bool, str]:
+        """Направляет системный HTTP/HTTPS-трафик в локальный шлюз приложения."""
+        self.backup_original()
+        server = f"http={host}:{int(port)};https={host}:{int(port)}"
+        override = self.settings.get("windows.bypass_list", "<local>")
+        if not self.settings.get("windows.bypass_local", True):
+            override = ";".join(x for x in override.split(";") if x != "<local>")
+        try:
+            self._write(True, server, override, "")
+            actual = self.read()
+            if not bool(actual.get("ProxyEnable")) or str(actual.get("ProxyServer", "")).strip().lower() != server.lower():
+                raise RuntimeError(
+                    "Windows не подтвердила локальный шлюз: "
+                    f"ProxyEnable={actual.get('ProxyEnable')!r}, ProxyServer={actual.get('ProxyServer')!r}"
+                )
+            self.last_error = ""
+            return True, f"Системный прокси направлен на локальный шлюз {host}:{port}"
+        except Exception as exc:
+            self.last_error = str(exc)
+            return False, f"Не удалось подключить системный прокси к локальному шлюзу: {exc}"
+
     def apply(self, p: Proxy) -> tuple[bool, str]:
         """Включает системный прокси на указанный сервер."""
         self.backup_original()

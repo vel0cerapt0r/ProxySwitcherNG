@@ -20,6 +20,7 @@ from .models import ALIVE, Proxy
 from .rotator import Rotator
 from .storage import ProxyStore
 from .proxy_gateway import LocalProxyGateway
+from .winproxy import SystemProxy
 
 
 @dataclass
@@ -37,6 +38,9 @@ class Core:
         self.events: queue.Queue = queue.Queue()
         self.sources = sources_mod.load_sources(self.settings)
         self.geo = GeoResolver(self.store, self.settings, on_update=self._geo_updated)
+        self.system_proxy = SystemProxy(self.settings)
+        if self.system_proxy.recover_stale_backup():
+            self.emit("log", message="Восстановлены системные настройки прокси после предыдущего аварийного завершения")
         gateway_port = int(self.settings.get("gateway.port", 17890) or 17890)
         self.browser_proxy_enabled = bool(self.settings.get("windows.manage_browser_proxy", False))
         self.gateway = LocalProxyGateway(port=gateway_port, emit=self.emit)
@@ -48,7 +52,7 @@ class Core:
         )
         bridge_ok, bridge_message = self.browser_bridge.start()
         self.emit("log" if bridge_ok else "error", message=bridge_message)
-        self.rotator = Rotator(self.store, self.settings, self.gateway, self._rotator_event)
+        self.rotator = Rotator(self.store, self.settings, self.gateway, self._rotator_event, self.system_proxy)
         self.rotator.enabled = bool(self.settings.get("rotation.enabled", False))
         self.check_job: Optional[checker.CheckJob] = None
         self.fetch_job: Optional[FetchJob] = None
@@ -270,6 +274,10 @@ class Core:
         try:
             if self.rotator.active is not None:
                 self.rotator.deactivate()
+            elif self.settings.get("windows.apply_system_proxy", True) and self.system_proxy.backup_path.exists():
+                ok, message = self.system_proxy.disable()
+                if not ok:
+                    self.emit("error", message=message)
             self.gateway.stop()
             self.browser_bridge.stop()
         except Exception as exc:

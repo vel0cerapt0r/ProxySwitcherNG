@@ -11,11 +11,12 @@ from .models import ALIVE, ANON_RANK, Proxy
 
 
 class Rotator:
-    def __init__(self, store, settings, gateway, emit: Callable[..., None]):
+    def __init__(self, store, settings, gateway, emit: Callable[..., None], system_proxy=None):
         self.store = store
         self.settings = settings
         self.gateway = gateway
         self.emit = emit
+        self.system_proxy = system_proxy
         self.active: Optional[Proxy] = None
         self.enabled = False
         self._stop = threading.Event()
@@ -75,6 +76,12 @@ class Rotator:
     def activate(self, p: Proxy, reason: str = "вручную") -> bool:
         with self.lock:
             ok, msg = self.gateway.set_upstream(p)
+            if ok and self.system_proxy is not None and self.settings.get("windows.apply_system_proxy", True):
+                ok, msg = self.system_proxy.apply_gateway(self.gateway.host, self.gateway.port)
+                if not ok:
+                    self.gateway.set_direct()
+                    self.emit("error", message=msg)
+                    return False
             if ok:
                 self.active = p
                 self._last_switch = time.time()
@@ -91,6 +98,14 @@ class Rotator:
     def deactivate(self) -> bool:
         with self.lock:
             ok, msg = self.gateway.set_direct()
+            if ok and self.system_proxy is not None and self.settings.get("windows.apply_system_proxy", True):
+                restored, restore_message = self.system_proxy.disable()
+                if not restored:
+                    self.emit("error", message=restore_message)
+                    self.active = None
+                    self._fail_streak = 0
+                    return False
+                msg = f"{msg}; {restore_message}"
             self.active = None
             self._fail_streak = 0
             self.emit("deactivated", message=msg)
