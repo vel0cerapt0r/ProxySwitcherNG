@@ -24,7 +24,7 @@ def main() -> None:
     img = draw(256)
     img.save(out / "icon.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     img.save(out / "icon.png")
-    print("Создано:", out / "icon.ico")
+    print("Created icon:", out / "icon.ico")
 
 
 if __name__ == "__main__":
