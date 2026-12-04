@@ -1,6 +1,7 @@
 ﻿@echo off
 chcp 65001 >nul
 setlocal
+set PYTHONUTF8=1
 title РЎР±РѕСЂРєР° Proxy Switcher NG
 cd /d "%~dp0"
 
