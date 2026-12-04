@@ -171,6 +171,17 @@ class SystemProxy:
             return True, f"Системный прокси направлен на локальный шлюз {host}:{port}"
         except Exception as exc:
             self.last_error = str(exc)
+            try:
+                if self.backup_path.exists():
+                    original = json.loads(self.backup_path.read_text("utf-8"))
+                    self._write(bool(original.get("ProxyEnable")), original.get("ProxyServer", ""),
+                                original.get("ProxyOverride", ""), original.get("AutoConfigURL", ""))
+                    restored = self.read()
+                    if (bool(restored.get("ProxyEnable")) == bool(original.get("ProxyEnable"))
+                            and str(restored.get("ProxyServer", "")) == str(original.get("ProxyServer", ""))):
+                        self.forget_backup()
+            except Exception:
+                pass
             return False, f"Не удалось подключить системный прокси к локальному шлюзу: {exc}"
 
     def apply(self, p: Proxy) -> tuple[bool, str]:
