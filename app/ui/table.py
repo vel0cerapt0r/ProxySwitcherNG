@@ -220,9 +220,11 @@ class ProxyTable(ttk.Frame):
         def key(p: Proxy):
             if col == "status":
                 rank = {"alive": 0, "checking": 1, "unknown": 2, "dead": 3}.get(p.status, 4)
-                quality = -p.quality_score() if p.status == "alive" else 0
+                # Рабочие прокси сортируются по фактической задержке: быстрые выше.
+                # Оценка качества используется только при одинаковом ping.
                 latency = p.latency_ms if p.latency_ms is not None else 10 ** 9
-                return (rank, quality, latency, -(p.last_check or 0))
+                quality = -p.quality_score() if p.status == "alive" else 0
+                return (rank, latency, quality, -(p.last_check or 0))
             if col == "address":
                 return tuple(int(x) if x.isdigit() else 0 for x in p.host.split(".")) + (p.port,)
             if col == "scheme":
