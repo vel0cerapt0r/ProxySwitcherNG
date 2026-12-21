@@ -1051,3 +1051,29 @@ class TestGatewayStartupPolicy(unittest.TestCase):
                           and node.func.value.attr == "gateway"]
         self.assertEqual(gateway_starts, [],
                          "Local HTTP/SOCKS listeners must start only when proxy features are enabled")
+
+
+    def test_enabling_browser_integration_starts_gateway_on_demand(self):
+        class Gateway:
+            running = False
+            def start(self, upstream):
+                self.running = True
+                return True, "gateway started"
+
+        class Bridge:
+            server = None
+            def start(self):
+                self.server = object()
+                return True, "bridge started"
+
+        core = Core.__new__(Core)
+        core.gateway = Gateway()
+        core.browser_bridge = Bridge()
+        core.rotator = SimpleNamespace(active=None)
+        core.browser_proxy_enabled = False
+        core.events = []
+        core.emit = lambda kind, **data: core.events.append((kind, data))
+
+        self.assertTrue(core.configure_browser_proxy(True))
+        self.assertTrue(core.gateway.running)
+        self.assertTrue(core.browser_proxy_enabled)
