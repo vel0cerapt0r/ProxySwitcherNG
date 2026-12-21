@@ -33,14 +33,25 @@ class Event:
 class Core:
     def __init__(self, settings: Settings | None = None):
         self.settings = settings or Settings()
+        self.last_shutdown_error = ""
         self.store = ProxyStore()
         self.history = EventHistory()
         self.events: queue.Queue = queue.Queue()
         self.sources = sources_mod.load_sources(self.settings)
         self.geo = GeoResolver(self.store, self.settings, on_update=self._geo_updated)
         self.system_proxy = SystemProxy(self.settings)
-        if self.system_proxy.recover_stale_backup():
-            self.emit("log", message="Восстановлены системные настройки прокси после предыдущего аварийного завершения")
+        if self.system_proxy.backup_path.exists():
+            if self.system_proxy.recover_stale_backup():
+                self.emit("log", message="Восстановлены системные настройки прокси после предыдущего аварийного завершения")
+            else:
+                self.emit(
+                    "error",
+                    message=(
+                        "Автоматическое восстановление системного прокси остановлено: "
+                        + (self.system_proxy.last_error or "владение настройками не подтверждено")
+                        + ". Текущие параметры Windows не изменены; резервная копия сохранена."
+                    ),
+                )
         gateway_port = int(self.settings.get("gateway.port", 17890) or 17890)
         self.browser_proxy_enabled = bool(self.settings.get("windows.manage_browser_proxy", False))
         self.gateway = LocalProxyGateway(port=gateway_port, emit=self.emit)
@@ -253,8 +264,9 @@ class Core:
                 self._last_save = time.time()
                 self.store.save()
 
-    def shutdown(self) -> None:
-        # Mark the browser bridge disabled before stopping local services.
+    def shutdown(self) -> bool:
+        """Stop background work; report failure if app-owned proxy settings cannot be restored."""
+        self.last_shutdown_error = ""
         self.browser_proxy_enabled = False
         self._auto_refresh_stop.set()
         if self._auto_refresh_thread.is_alive():
@@ -263,29 +275,44 @@ class Core:
         self.stop_fetch()
         self.rotator.stop()
         self.geo.stop()
-        # Даём фоновым задачам ограниченное время на штатное завершение.
-        # Они daemon-потоки, поэтому выключение приложения не зависнет бесконечно.
         if self.check_job:
             self.check_job.join(1.0)
         if self.fetch_job:
             self.fetch_job.join(1.0)
         self.rotator.join(1.0)
         self.geo.join(1.0)
+
+        restore_ok = True
         try:
             if self.rotator.active is not None:
-                self.rotator.deactivate()
-            elif self.settings.get("windows.apply_system_proxy", True) and self.system_proxy.backup_path.exists():
-                ok, message = self.system_proxy.disable()
-                if not ok:
-                    self.emit("error", message=message)
-            self.gateway.stop()
-            self.browser_bridge.stop()
+                restore_ok = bool(self.rotator.deactivate())
+            elif self.system_proxy.applied_state is not None or self.system_proxy.backup_path.exists():
+                restore_ok, message = self.system_proxy.disable()
+                if not restore_ok:
+                    self.last_shutdown_error = message
         except Exception as exc:
-            self.emit("log", message=f"Не удалось штатно остановить локальный шлюз: {exc}")
+            restore_ok = False
+            self.last_shutdown_error = str(exc)
+
+        if not restore_ok:
+            if not self.last_shutdown_error:
+                self.last_shutdown_error = (
+                    "Не удалось подтвердить восстановление системного прокси Windows. "
+                    "Приложение не будет закрыто, чтобы не оставить шлюз в неизвестном состоянии."
+                )
+            self.emit("shutdown_error", message=self.last_shutdown_error)
+        else:
+            try:
+                self.gateway.stop()
+                self.browser_bridge.stop()
+            except Exception as exc:
+                self.emit("log", message=f"Не удалось штатно остановить локальный шлюз: {exc}")
+
         self.store.save(force=True)
         self.settings.save()
         self.geo.save()
         self.history.flush()
+        return restore_ok
 
     # ---------- утилиты ----------
     def best_proxy(self) -> Optional[Proxy]:

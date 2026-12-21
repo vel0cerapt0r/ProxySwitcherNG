@@ -802,7 +802,20 @@ class MainWindow(ctk.CTk):
         self._quitting = True
         self._log("Завершение работы…")
         try:
-            self.core.shutdown()
-        finally:
-            self.tray.stop()
-            self.after(50, self.destroy)
+            shutdown_ok = bool(self.core.shutdown())
+        except Exception as exc:
+            shutdown_ok = False
+            self.core.last_shutdown_error = str(exc)
+        if not shutdown_ok:
+            self._quitting = False
+            self.deiconify()
+            messagebox.showwarning(
+                APP_TITLE,
+                "Не удалось безопасно восстановить системный прокси Windows. "
+                "Приложение оставлено открытым, чтобы можно было повторить попытку.\n\n"
+                + (self.core.last_shutdown_error or "Причина не подтверждена."),
+                parent=self,
+            )
+            return
+        self.tray.stop()
+        self.after(50, self.destroy)

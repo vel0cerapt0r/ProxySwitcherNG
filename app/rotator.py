@@ -103,14 +103,20 @@ class Rotator:
 
     def deactivate(self) -> bool:
         with self.lock:
-            ok, msg = self.gateway.set_direct()
-            if ok and self.system_proxy is not None and self.settings.get("windows.apply_system_proxy", True):
+            # Restore WinINET before switching the gateway to direct mode. If
+            # restoration fails, keep the active upstream available for retry.
+            if self.system_proxy is not None and self.settings.get("windows.apply_system_proxy", True):
                 restored, restore_message = self.system_proxy.disable()
                 if not restored:
                     self.emit("error", message=restore_message)
-                    self.active = None
+                    if self.system_proxy.applied_state is None:
+                        self.active = None
                     self._fail_streak = 0
                     return False
+            else:
+                restore_message = ""
+            ok, msg = self.gateway.set_direct()
+            if restore_message:
                 msg = f"{msg}; {restore_message}"
             self.active = None
             self._fail_streak = 0

@@ -32,7 +32,7 @@ from app.rotator import Rotator  # noqa: E402
 from app.sources import parse_source_payload, default_sources, load_sources  # noqa: E402
 from app.storage import ProxyStore, filter_proxies  # noqa: E402
 from app.history import EventHistory  # noqa: E402
-from app.winproxy import SystemProxy, proxy_server_string  # noqa: E402
+from app.winproxy import SystemProxy, proxy_server_string, proxy_bypass_string  # noqa: E402
 from app.proxy_gateway import LocalProxyGateway  # noqa: E402
 
 MY_IP = "203.0.113.7"
@@ -621,6 +621,64 @@ class TestQualityAndHistory(unittest.TestCase):
             self.assertIn("ts", rows[0])
 
 
+class TestProxyBypass(unittest.TestCase):
+    def test_private_lan_ranges_are_always_bypassed_and_custom_entries_preserved(self):
+        class SettingsStub:
+            def get(self, key, default=None):
+                return {
+                    "windows.bypass_list": "corp.internal;10.*",
+                    "windows.bypass_local": False,
+                }.get(key, default)
+
+        entries = proxy_bypass_string(SettingsStub()).split(";")
+        self.assertIn("corp.internal", entries)
+        self.assertIn("10.*", entries)
+        self.assertIn("127.*", entries)
+        self.assertIn("192.168.*", entries)
+        self.assertIn("172.16.*", entries)
+        self.assertIn("172.31.*", entries)
+        self.assertNotIn("<local>", entries)
+
+
+class TestShutdownSafety(unittest.TestCase):
+    def test_shutdown_reports_restore_failure_and_keeps_gateway_running(self):
+        class FakeThread:
+            def is_alive(self): return False
+        class FakeRotator:
+            active = Proxy("8.8.8.8", 8080, "http")
+            def stop(self): pass
+            def join(self, timeout): pass
+            def deactivate(self): return False
+        class FakeGeo:
+            def stop(self): pass
+            def join(self, timeout): pass
+            def save(self): pass
+        class FakeSaver:
+            def save(self, *args, **kwargs): pass
+            def flush(self): pass
+
+        core = Core.__new__(Core)
+        core._auto_refresh_stop = threading.Event()
+        core._auto_refresh_thread = FakeThread()
+        core.stop_check = lambda: None
+        core.stop_fetch = lambda: None
+        core.rotator = FakeRotator()
+        core.geo = FakeGeo()
+        core.check_job = None
+        core.fetch_job = None
+        core.store = FakeSaver()
+        core.settings = FakeSaver()
+        core.history = FakeSaver()
+        core.system_proxy = SimpleNamespace(applied_state={"ProxyEnable": 1})
+        core.gateway = SimpleNamespace(stop=lambda: self.fail("gateway must remain available"))
+        core.browser_bridge = SimpleNamespace(stop=lambda: self.fail("bridge must remain available"))
+        events = []
+        core.emit = lambda kind, **data: events.append((kind, data))
+
+        self.assertFalse(core.shutdown())
+        self.assertTrue(any(kind == "shutdown_error" for kind, _ in events))
+
+
 class TestStorageAndRotation(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -717,6 +775,28 @@ class TestStorageAndRotation(unittest.TestCase):
             [fast_lower_quality.key, slow_high_quality.key],
         )
 
+    def test_deactivate_keeps_gateway_upstream_when_system_restore_fails(self):
+        proxy = Proxy("8.8.8.8", 8080, "http")
+
+        class Gateway:
+            direct_called = False
+            def set_direct(self):
+                self.direct_called = True
+                return True, "direct"
+
+        class System:
+            applied_state = {"ProxyEnable": 1}
+            def disable(self):
+                return False, "restore failed"
+
+        gateway = Gateway()
+        rot = Rotator(self.store, self.settings, gateway, lambda *args, **kw: None, System())
+        rot.active = proxy
+
+        self.assertFalse(rot.deactivate())
+        self.assertIs(rot.active, proxy)
+        self.assertFalse(gateway.direct_called)
+
     def test_apply_rejects_settings_that_do_not_persist(self):
         patcher = patch("app.winproxy.IS_WINDOWS", False)
         patcher.start()
@@ -764,12 +844,56 @@ class TestStorageAndRotation(unittest.TestCase):
         sp.emu_path = self.root / "system_proxy.json"
         original = {"ProxyEnable": 0, "ProxyServer": "", "ProxyOverride": "<local>",
                     "AutoConfigURL": "https://pac.example/proxy.pac"}
+        owned = {"ProxyEnable": 1, "ProxyServer": "http=1.2.3.4:80",
+                 "ProxyOverride": "", "AutoConfigURL": ""}
         sp.backup_path.write_text(json.dumps(original), encoding="utf-8")
-        sp.emu_path.write_text(json.dumps({"ProxyEnable": 1, "ProxyServer": "http=1.2.3.4:80",
-                                           "ProxyOverride": "", "AutoConfigURL": ""}), encoding="utf-8")
+        sp.backup_path.with_name("proxy_session.json").write_text(
+            json.dumps({"version": 1, "states": [owned]}), encoding="utf-8"
+        )
+        sp.emu_path.write_text(json.dumps(owned), encoding="utf-8")
         self.assertTrue(sp.recover_stale_backup())
         self.assertEqual(sp.read(), original)
         self.assertFalse(sp.backup_path.exists())
+        self.assertFalse(sp.backup_path.with_name("proxy_session.json").exists())
+
+    def test_refuses_stale_backup_without_ownership_journal(self):
+        patcher = patch("app.winproxy.IS_WINDOWS", False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        sp = SystemProxy(self.settings)
+        sp.backup_path = self.root / "proxy_backup.json"
+        sp.emu_path = self.root / "system_proxy.json"
+        original = {"ProxyEnable": 0, "ProxyServer": "", "ProxyOverride": "<local>",
+                    "AutoConfigURL": ""}
+        external = {"ProxyEnable": 1, "ProxyServer": "http=external.example:8080",
+                    "ProxyOverride": "corp.internal", "AutoConfigURL": ""}
+        sp.backup_path.write_text(json.dumps(original), encoding="utf-8")
+        sp.emu_path.write_text(json.dumps(external), encoding="utf-8")
+
+        self.assertFalse(sp.recover_stale_backup())
+        self.assertEqual(sp.read(), external)
+        self.assertTrue(sp.backup_path.exists())
+
+    def test_disable_does_not_overwrite_external_proxy_changes(self):
+        patcher = patch("app.winproxy.IS_WINDOWS", False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        sp = SystemProxy(self.settings)
+        sp.backup_path = self.root / "proxy_backup.json"
+        sp.emu_path = self.root / "system_proxy.json"
+        initial = {"ProxyEnable": 0, "ProxyServer": "", "ProxyOverride": "<local>",
+                   "AutoConfigURL": ""}
+        sp.emu_path.write_text(json.dumps(initial), encoding="utf-8")
+        ok, _ = sp.apply(Proxy("8.8.8.8", 8080, "http"))
+        self.assertTrue(ok)
+        external = sp.read()
+        external["ProxyOverride"] = "corp.internal"
+        sp.emu_path.write_text(json.dumps(external), encoding="utf-8")
+
+        ok, _ = sp.disable()
+        self.assertFalse(ok)
+        self.assertEqual(sp.read(), external)
+        self.assertTrue(sp.backup_path.exists())
 
     def test_system_proxy_backup_is_refreshed_after_restore(self):
         patcher = patch("app.winproxy.IS_WINDOWS", False)

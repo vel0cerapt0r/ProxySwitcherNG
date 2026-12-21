@@ -102,7 +102,13 @@ def run_cli(args) -> int:
         Path(args.export).write_text(text, encoding="utf-8")
         print(f"Выгружено {len(alive)} рабочих прокси → {args.export}")
 
-    core.shutdown()
+    if not core.shutdown():
+        print(
+            "Не удалось безопасно восстановить системный прокси Windows: "
+            + (getattr(core, "last_shutdown_error", "") or "причина не подтверждена"),
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 

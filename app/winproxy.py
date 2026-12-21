@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from .config import data_dir
+from .config import atomic_write_json, data_dir
 from .models import Proxy
 
 IS_WINDOWS = sys.platform == "win32"
@@ -35,6 +35,27 @@ INTERNET_OPTION_REFRESH = 37
 def _winreg():
     import winreg  # noqa: WPS433 (импорт только на Windows)
     return winreg
+
+
+PRIVATE_NETWORK_BYPASS = (
+    "127.*", "10.*",
+    *(f"172.{second_octet}.*" for second_octet in range(16, 32)),
+    "192.168.*",
+)
+
+
+def proxy_bypass_string(settings) -> str:
+    """Preserve configured exclusions and always bypass private LAN ranges."""
+    configured = settings.get("windows.bypass_list", "<local>") or ""
+    entries = [item.strip() for item in str(configured).split(";") if item.strip()]
+    if not settings.get("windows.bypass_local", True):
+        entries = [item for item in entries if item.lower() != "<local>"]
+    seen = {item.casefold() for item in entries}
+    for item in PRIVATE_NETWORK_BYPASS:
+        if item.casefold() not in seen:
+            entries.append(item)
+            seen.add(item.casefold())
+    return ";".join(entries)
 
 
 def proxy_server_string(p: Proxy) -> str:
@@ -53,6 +74,7 @@ class SystemProxy:
         self.backup_path = data_dir() / "proxy_backup.json"
         self.emu_path = data_dir() / "system_proxy_emulation.json"
         self.active: Optional[Proxy] = None
+        self.applied_state: Optional[dict] = None
         self.last_error = ""
 
     # ---------- чтение ----------
@@ -130,23 +152,132 @@ class SystemProxy:
             pass
 
     # ---------- публичный API ----------
+    @property
+    def session_path(self) -> Path:
+        return self.backup_path.with_name("proxy_session.json")
+
+    @staticmethod
+    def _valid_restore_state(state) -> bool:
+        return (
+            isinstance(state, dict)
+            and isinstance(state.get("ProxyEnable"), (bool, int))
+            and all(isinstance(state.get(key), str)
+                    for key in ("ProxyServer", "ProxyOverride", "AutoConfigURL"))
+        )
+
+    @staticmethod
+    def _state_equals(left: dict, right: dict) -> bool:
+        keys = ("ProxyEnable", "ProxyServer", "ProxyOverride", "AutoConfigURL")
+        return all(
+            left.get(key, 0 if key == "ProxyEnable" else "")
+            == right.get(key, 0 if key == "ProxyEnable" else "")
+            for key in keys
+        )
+
+    def _matches_state(self, expected: dict) -> bool:
+        return self._state_equals(self.read(), expected)
+
+    def _read_session_states(self) -> list[dict]:
+        if not self.session_path.is_file():
+            return []
+        data = json.loads(self.session_path.read_text("utf-8"))
+        states = data.get("states") if isinstance(data, dict) and data.get("version") == 1 else None
+        if not isinstance(states, list) or not states or not all(
+            self._valid_restore_state(state) for state in states
+        ):
+            raise ValueError("Файл идентификатора сеанса повреждён или имеет неизвестный формат")
+        return states
+
+    def _write_session_states(self, states: list[dict]) -> None:
+        atomic_write_json(self.session_path, {"version": 1, "states": states})
+
     def backup_original(self) -> None:
         if self.backup_path.exists():
             return
         try:
-            self.backup_path.write_text(json.dumps(self.read(), ensure_ascii=False), "utf-8")
-        except OSError:
-            pass
+            atomic_write_json(self.backup_path, self.read())
+        except OSError as exc:
+            self.last_error = str(exc)
+
+    def _prepare_owned_write(self, expected: dict) -> None:
+        if self.backup_path.exists():
+            if self.applied_state is None:
+                raise RuntimeError(
+                    "Найдена резервная копия предыдущего сеанса без подтверждённого владения. "
+                    "Системные настройки не изменены."
+                )
+            original = json.loads(self.backup_path.read_text("utf-8"))
+            if not self._valid_restore_state(original):
+                raise ValueError("Резервная копия исходных настроек повреждена")
+            states = self._read_session_states()
+            if not states or not self._matches_state(self.applied_state):
+                raise RuntimeError(
+                    "Текущие настройки больше не совпадают с активным состоянием приложения. "
+                    "Внешние изменения сохранены."
+                )
+            states = [self.applied_state.copy(), expected.copy()]
+        else:
+            if self.session_path.exists():
+                self.session_path.unlink()
+            self.backup_original()
+            if not self.backup_path.is_file():
+                raise OSError("Не удалось создать резервную копию исходных настроек")
+            original = json.loads(self.backup_path.read_text("utf-8"))
+            if not self._valid_restore_state(original):
+                raise ValueError("Резервная копия неполная или повреждена")
+            states = [expected.copy()]
+        self._write_session_states(states)
+
+    def _rollback_failed_write(self, expected: dict) -> None:
+        try:
+            if not self.backup_path.is_file():
+                return
+            original = json.loads(self.backup_path.read_text("utf-8"))
+            if not self._valid_restore_state(original):
+                return
+            if self.applied_state is not None and self._matches_state(self.applied_state):
+                return
+            if self._matches_state(expected) or self._matches_state(original):
+                if not self._matches_state(original):
+                    self._write(bool(original["ProxyEnable"]), original["ProxyServer"],
+                                original["ProxyOverride"], original["AutoConfigURL"])
+                if self._matches_state(original):
+                    self.active = None
+                    self.applied_state = None
+                    self.forget_backup()
+        except Exception as exc:
+            self.last_error += f"; откат не подтверждён: {exc}"
 
     def recover_stale_backup(self) -> bool:
-        """Восстанавливает WinINET после аварийного завершения прошлого сеанса."""
-        if not self.backup_path.exists():
-            return False
+        """Restore after a crash only when current WinINET state matches a journaled app-owned state."""
         try:
+            if not self.backup_path.is_file():
+                return False
             original = json.loads(self.backup_path.read_text("utf-8"))
-            self._write(bool(original.get("ProxyEnable")), original.get("ProxyServer", ""),
-                        original.get("ProxyOverride", ""), original.get("AutoConfigURL", ""))
+            if not self._valid_restore_state(original):
+                raise ValueError("Резервная копия исходных настроек повреждена")
+            states = self._read_session_states()
+            if not states:
+                raise ValueError(
+                    "Нет достоверного идентификатора сеанса приложения. "
+                    "Старая резервная копия не применяется автоматически."
+                )
+            current = self.read()
+            if self._state_equals(current, original):
+                self.forget_backup()
+                self.last_error = ""
+                return True
+            if not any(self._state_equals(current, state) for state in states):
+                raise RuntimeError(
+                    "Текущие настройки отличаются от всех состояний, применённых приложением. "
+                    "Внешние настройки не изменены."
+                )
+            self._write(bool(original["ProxyEnable"]), original["ProxyServer"],
+                        original["ProxyOverride"], original["AutoConfigURL"])
+            if not self._matches_state(original):
+                raise RuntimeError("Windows не подтвердила полное восстановление исходных настроек")
             self.forget_backup()
+            self.last_error = ""
             return True
         except Exception as exc:
             self.last_error = str(exc)
@@ -154,112 +285,102 @@ class SystemProxy:
 
     def apply_gateway(self, host: str, port: int) -> tuple[bool, str]:
         """Направляет системный HTTP/HTTPS-трафик в локальный шлюз приложения."""
-        self.backup_original()
         server = f"http={host}:{int(port)};https={host}:{int(port)}"
-        override = self.settings.get("windows.bypass_list", "<local>")
-        if not self.settings.get("windows.bypass_local", True):
-            override = ";".join(x for x in override.split(";") if x != "<local>")
+        override = proxy_bypass_string(self.settings)
+        expected = {
+            "ProxyEnable": 1, "ProxyServer": server,
+            "ProxyOverride": override, "AutoConfigURL": "",
+        }
         try:
+            self._prepare_owned_write(expected)
             self._write(True, server, override, "")
-            actual = self.read()
-            if not bool(actual.get("ProxyEnable")) or str(actual.get("ProxyServer", "")).strip().lower() != server.lower():
+            if not self._matches_state(expected):
                 raise RuntimeError(
-                    "Windows не подтвердила локальный шлюз: "
-                    f"ProxyEnable={actual.get('ProxyEnable')!r}, ProxyServer={actual.get('ProxyServer')!r}"
+                    "Windows не подтвердила полный набор настроек локального шлюза: "
+                    f"{self.read()!r}"
                 )
+            self.applied_state = expected.copy()
             self.last_error = ""
             return True, f"Системный прокси направлен на локальный шлюз {host}:{port}"
         except Exception as exc:
             self.last_error = str(exc)
-            try:
-                if self.backup_path.exists():
-                    original = json.loads(self.backup_path.read_text("utf-8"))
-                    self._write(bool(original.get("ProxyEnable")), original.get("ProxyServer", ""),
-                                original.get("ProxyOverride", ""), original.get("AutoConfigURL", ""))
-                    restored = self.read()
-                    if (bool(restored.get("ProxyEnable")) == bool(original.get("ProxyEnable"))
-                            and str(restored.get("ProxyServer", "")) == str(original.get("ProxyServer", ""))):
-                        self.forget_backup()
-            except Exception:
-                pass
+            self._rollback_failed_write(expected)
             return False, f"Не удалось подключить системный прокси к локальному шлюзу: {exc}"
 
     def apply(self, p: Proxy) -> tuple[bool, str]:
         """Включает системный прокси на указанный сервер."""
-        self.backup_original()
         server = proxy_server_string(p)
-        override = self.settings.get("windows.bypass_list", "<local>")
-        if not self.settings.get("windows.bypass_local", True):
-            override = ";".join(x for x in override.split(";") if x != "<local>")
+        override = proxy_bypass_string(self.settings)
         pac = "" if self.settings.get("windows.clear_pac", True) else self.read().get("AutoConfigURL", "")
+        expected = {
+            "ProxyEnable": 1, "ProxyServer": server,
+            "ProxyOverride": override, "AutoConfigURL": pac,
+        }
         try:
+            self._prepare_owned_write(expected)
             self._write(True, server, override, pac)
-            # Запись в реестр ещё не означает, что Windows приняла настройки.
-            # Перечитываем их после уведомления WinINET и сверяем оба ключевых поля.
-            actual = self.read()
-            actual_server = str(actual.get("ProxyServer", "")).strip().lower()
-            if not bool(actual.get("ProxyEnable")) or actual_server != server.strip().lower():
+            if not self._matches_state(expected):
                 raise RuntimeError(
-                    "Windows не сохранила системный прокси. "
-                    f"Ожидалось ProxyEnable=1 и ProxyServer={server!r}, "
-                    f"получено ProxyEnable={actual.get('ProxyEnable')!r}, "
-                    f"ProxyServer={actual.get('ProxyServer')!r}. "
-                    "Возможно, настройки блокирует системная политика или защитное ПО."
+                    "Windows не сохранила полный набор настроек системного прокси. "
+                    f"Ожидалось {expected!r}, получено {self.read()!r}."
                 )
             self.active = p
+            self.applied_state = expected.copy()
             self.last_error = ""
             return True, f"Системный прокси подтверждён Windows: {server}"
-        except Exception as e:
-            self.active = None
-            self.last_error = str(e)
-            # При неудачной активации пытаемся вернуть исходные настройки.
-            try:
-                if self.backup_path.exists():
-                    original = json.loads(self.backup_path.read_text("utf-8"))
-                    self._write(bool(original.get("ProxyEnable")), original.get("ProxyServer", ""),
-                                original.get("ProxyOverride", ""), original.get("AutoConfigURL", ""))
-                    restored = self.read()
-                    if (bool(restored.get("ProxyEnable")) == bool(original.get("ProxyEnable"))
-                            and str(restored.get("ProxyServer", "")) == str(original.get("ProxyServer", ""))):
-                        self.forget_backup()
-            except Exception:
-                pass
-            return False, f"Не удалось подтвердить системный прокси: {e}"
+        except Exception as exc:
+            self.last_error = str(exc)
+            self._rollback_failed_write(expected)
+            return False, f"Не удалось подтвердить системный прокси: {exc}"
 
     def disable(self) -> tuple[bool, str]:
         try:
-            if self.settings.get("windows.restore_on_exit", True) and self.backup_path.exists():
-                orig = json.loads(self.backup_path.read_text("utf-8"))
-                self._write(bool(orig.get("ProxyEnable")), orig.get("ProxyServer", ""),
-                            orig.get("ProxyOverride", ""), orig.get("AutoConfigURL", ""))
-            else:
-                cur = self.read()
-                self._write(False, cur.get("ProxyServer", ""), cur.get("ProxyOverride", ""),
-                            cur.get("AutoConfigURL", ""))
-                orig = {"ProxyEnable": 0, "ProxyServer": cur.get("ProxyServer", "")}
-            actual = self.read()
-            if bool(actual.get("ProxyEnable")) != bool(orig.get("ProxyEnable")):
+            if not self.backup_path.is_file():
+                if self.applied_state is None:
+                    return True, "Активный системный прокси приложения отсутствует"
+                raise FileNotFoundError("Резервная копия исходных настроек отсутствует")
+            if self.applied_state is None or not self._matches_state(self.applied_state):
+                self.active = None
+                self.applied_state = None
                 raise RuntimeError(
-                    "Windows не подтвердила отключение/восстановление системного прокси: "
-                    f"ProxyEnable={actual.get('ProxyEnable')!r}"
+                    "Системные настройки изменились после активации прокси или владение не подтверждено. "
+                    "Текущие настройки оставлены без изменений; резервная копия сохранена."
                 )
-            if str(actual.get("ProxyServer", "")) != str(orig.get("ProxyServer", "")):
-                raise RuntimeError("Windows не восстановила исходный адрес системного прокси")
+            if self.settings.get("windows.restore_on_exit", True):
+                orig = json.loads(self.backup_path.read_text("utf-8"))
+                if not self._valid_restore_state(orig):
+                    raise ValueError("Резервная копия исходных настроек повреждена")
+                expected = orig
+            else:
+                current = self.read()
+                expected = {
+                    "ProxyEnable": 0, "ProxyServer": current.get("ProxyServer", ""),
+                    "ProxyOverride": current.get("ProxyOverride", ""),
+                    "AutoConfigURL": current.get("AutoConfigURL", ""),
+                }
+                states = self._read_session_states()
+                states.append(expected.copy())
+                self._write_session_states(states)
+            if not self._matches_state(expected):
+                self._write(bool(expected["ProxyEnable"]), expected["ProxyServer"],
+                            expected["ProxyOverride"], expected["AutoConfigURL"])
+            if not self._matches_state(expected):
+                raise RuntimeError("Windows не подтвердила полное восстановление четырёх полей системного прокси")
             self.active = None
-            # Резервная копия относится только к одному циклу включения.
-            # Удаляем её после успешного восстановления, чтобы следующий запуск
-            # не восстановил устаревшие параметры из предыдущего сеанса.
+            self.applied_state = None
             self.forget_backup()
             return True, "Прокси выключен, настройки восстановлены"
-        except Exception as e:
-            self.last_error = str(e)
-            return False, f"Не удалось выключить прокси: {e}"
+        except Exception as exc:
+            self.last_error = str(exc)
+            return False, f"Не удалось выключить прокси: {exc}"
 
     def forget_backup(self) -> None:
-        try:
-            self.backup_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        # Remove the ownership marker first, so it cannot authorize a later backup.
+        for path in (self.session_path, self.backup_path):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def _rebuild_blob(blob: bytes, flags: int, server: str, override: str, pac: str) -> bytes:
