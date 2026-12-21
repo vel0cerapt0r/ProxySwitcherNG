@@ -15,6 +15,7 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from pathlib import Path
 
@@ -768,6 +769,8 @@ class TestStorageAndRotation(unittest.TestCase):
         slow_high_quality.post_ok = True
 
         self.store.add_many([slow_high_quality, fast_lower_quality])
+        self.settings.set("rotation.min_anonymity", "")
+        self.settings.set("rotation.schemes", ["http"])
         rot = Rotator(self.store, self.settings, LocalProxyGateway(port=0),
                       lambda *args, **kw: None)
         self.assertEqual(
