@@ -756,7 +756,7 @@ class TestStorageAndRotation(unittest.TestCase):
         fast_lower_quality = Proxy("192.0.2.21", 8080)
         fast_lower_quality.status = ALIVE
         fast_lower_quality.latency_ms = 80
-        fast_lower_quality.anonymity = "transparent"
+        fast_lower_quality.anonymity = "anonymous"
         fast_lower_quality.speed_kbps = 1
 
         slow_high_quality = Proxy("192.0.2.22", 8080)
