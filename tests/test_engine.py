@@ -1094,7 +1094,8 @@ class TestConservativeNetworkPolicy(unittest.TestCase):
         self.assertEqual(settings.get("checker.workers"), 1)
         self.assertFalse(settings.get("checker.auto_detect_type"))
         self.assertFalse(settings.get("fetch.auto_check"))
-        self.assertEqual(settings.get("network_safety_profile_version"), 1)
+        self.assertTrue(settings.get("rotation.require_https"))
+        self.assertEqual(settings.get("network_safety_profile_version"), 2)
 
     def test_fetcher_uses_system_proxy_and_identifies_itself(self):
         from app.fetcher import UA
