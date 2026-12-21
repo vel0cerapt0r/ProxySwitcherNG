@@ -129,6 +129,8 @@ class TestIncrementalTableRefresh(unittest.TestCase):
             def move(self, key, _parent, index):
                 self.order.remove(key)
                 self.order.insert(index, key)
+            def get_children(self, _parent):
+                return list(self.order)
             def selection(self):
                 return self.selected
             def selection_set(self, keys):
