@@ -1208,6 +1208,7 @@ class TestCheckCompletionRefreshPolicy(unittest.TestCase):
         ui.folder = "alive"
         ui.hide_dead_var = SimpleNamespace(get=lambda: False)
         ui.search_var = SimpleNamespace(get=lambda: "")
+        ui._pending_check_rows = {}
         ui.refresh_view = lambda: calls.append("full_rebuild")
         ui._finish_check_refresh()
         self.assertEqual(calls, ["full_rebuild"])
