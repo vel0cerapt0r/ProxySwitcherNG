@@ -14,11 +14,11 @@ VSVersionInfo(
       StringTable('040904B0', [
         StringStruct('CompanyName', 'ProxySwitcherNG'),
         StringStruct('FileDescription', 'Proxy Switcher NG'),
-        StringStruct('FileVersion', '1.6.19'),
+        StringStruct('FileVersion', '1.6.20'),
         StringStruct('InternalName', 'ProxySwitcherNG'),
         StringStruct('OriginalFilename', 'ProxySwitcherNG.exe'),
         StringStruct('ProductName', 'Proxy Switcher NG'),
-        StringStruct('ProductVersion', '1.6.19'),
+        StringStruct('ProductVersion', '1.6.20'),
         StringStruct('LegalCopyright', 'Copyright (c) ProxySwitcherNG')
       ])
     ]),
