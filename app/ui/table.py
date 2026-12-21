@@ -134,7 +134,7 @@ class ProxyTable(ttk.Frame):
         self._update_headings()
 
     def sync_data(self, proxies: list[Proxy], keep_selection: bool = True) -> None:
-        """Synchronize filtered rows without clearing and rebuilding the whole Treeview."""
+        """Synchronize rows in small UI-thread batches so large imports stay responsive."""
         selected = set(self.selected_keys()) if keep_selection else set()
         self._data = list(proxies)
         self._sort_data()
@@ -143,31 +143,47 @@ class ProxyTable(ttk.Frame):
         self.cap_notice = (f"показаны первые {MAX_ROWS} из {len(self._data)} — уточните фильтр"
                            if len(self._data) > MAX_ROWS else "")
 
-        # Remove only rows that no longer belong in the visible slice.
+        # Invalidate an older refresh if the user changes filters during rendering.
+        self._sync_generation = getattr(self, "_sync_generation", 0) + 1
+        generation = self._sync_generation
+        operations = []
         for key in list(self.rows):
             if key not in visible_keys:
-                if self.tree.exists(key):
-                    self.tree.delete(key)
-                self.rows.pop(key, None)
-
-        # Update existing rows and insert newcomers; no full-tree delete.
+                operations.append(("delete", key, None))
         for proxy in visible:
-            if self.tree.exists(proxy.key):
-                self.rows[proxy.key] = proxy
-                self.tree.item(proxy.key, values=self._values(proxy), tags=self._tags(proxy))
-            else:
-                self._insert(proxy)
+            operations.append(("upsert", proxy.key, proxy))
 
-        # Apply the final order in one Tcl call. Per-row Treeview.move calls
-        # can freeze the Tk event loop when thousands of rows shift after a fetch.
         desired = [proxy.key for proxy in visible]
-        if list(self.tree.get_children("")) != desired:
-            self.tree.set_children("", *desired)
+        batch_size = 60
 
-        if selected:
-            kids = [key for key in selected if self.tree.exists(key)]
-            self.tree.selection_set(kids)
-        self._update_headings()
+        def apply_batch(offset: int = 0) -> None:
+            if generation != self._sync_generation:
+                return
+            end = min(offset + batch_size, len(operations))
+            for action, key, proxy in operations[offset:end]:
+                if action == "delete":
+                    if self.tree.exists(key):
+                        self.tree.delete(key)
+                    self.rows.pop(key, None)
+                elif self.tree.exists(key):
+                    self.rows[key] = proxy
+                    self.tree.item(key, values=self._values(proxy), tags=self._tags(proxy))
+                else:
+                    self._insert(proxy)
+
+            if end < len(operations):
+                self.after(1, lambda: apply_batch(end))
+                return
+
+            # One Tcl operation applies the final order after row updates complete.
+            if list(self.tree.get_children("")) != desired:
+                self.tree.set_children("", *desired)
+            if selected:
+                kids = [key for key in selected if self.tree.exists(key)]
+                self.tree.selection_set(kids)
+            self._update_headings()
+
+        apply_batch()
 
     def _insert(self, p: Proxy) -> None:
         try:
