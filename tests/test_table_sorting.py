@@ -93,3 +93,67 @@ class TestSortClickDoesNotRebuildRows(unittest.TestCase):
         )
         ProxyTable.sort_by(table, "latency")
         self.assertEqual(table.tree.order, [fast.key, slow.key])
+
+
+class TestIncrementalTableRefresh(unittest.TestCase):
+    def test_sync_data_updates_existing_rows_without_clearing_tree(self):
+        from unittest.mock import patch
+
+        first = Proxy("192.0.2.51", 8080)
+        first.latency_ms = 300
+        stale = Proxy("192.0.2.52", 8080)
+        stale.latency_ms = 700
+        newcomer = Proxy("192.0.2.53", 8080)
+        newcomer.latency_ms = 100
+
+        class FakeTree:
+            def __init__(self):
+                self.items = {first.key: {}, stale.key: {}}
+                self.order = [first.key, stale.key]
+                self.selected = [first.key]
+                self.full_clears = 0
+            def exists(self, key):
+                return key in self.items
+            def delete(self, *keys):
+                if not keys:
+                    self.full_clears += 1
+                for key in keys:
+                    self.items.pop(key, None)
+                    if key in self.order:
+                        self.order.remove(key)
+            def insert(self, _parent, _where, iid, values, tags):
+                self.items[iid] = {"values": values, "tags": tags}
+                self.order.append(iid)
+            def item(self, key, values=None, tags=None):
+                self.items[key] = {"values": values, "tags": tags}
+            def move(self, key, _parent, index):
+                self.order.remove(key)
+                self.order.insert(index, key)
+            def selection(self):
+                return self.selected
+            def selection_set(self, keys):
+                self.selected = list(keys)
+
+        tree = FakeTree()
+        table = SimpleNamespace(
+            _data=[first, stale], rows={first.key: first, stale.key: stale},
+            tree=tree, sort_col="latency", sort_desc=False, cap_notice="",
+            selected_keys=lambda: tree.selection(),
+            _sort_data=lambda: ProxyTable._sort_data(table),
+            _values=lambda p: (p.address,), _tags=lambda p: (),
+            _update_headings=lambda: None,
+        )
+        table._insert = lambda p: (
+            tree.insert("", "end", iid=p.key, values=(p.address,), tags=()),
+            table.rows.__setitem__(p.key, p),
+        )
+
+        with patch("app.ui.table.MAX_ROWS", 2):
+            ProxyTable.sync_data(table, [first, newcomer])
+
+        self.assertEqual(tree.full_clears, 0)
+        self.assertEqual(tree.order, [newcomer.key, first.key])
+        self.assertNotIn(stale.key, tree.items)
+        self.assertIn(newcomer.key, tree.items)
+        self.assertEqual(tree.selected, [first.key])
+        self.assertEqual(table.cap_notice, "")
