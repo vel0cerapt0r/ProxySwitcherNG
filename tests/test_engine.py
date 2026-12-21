@@ -1077,3 +1077,60 @@ class TestGatewayStartupPolicy(unittest.TestCase):
         self.assertTrue(core.configure_browser_proxy(True))
         self.assertTrue(core.gateway.running)
         self.assertTrue(core.browser_proxy_enabled)
+
+
+class TestConservativeNetworkPolicy(unittest.TestCase):
+    def test_existing_profiles_are_migrated_to_conservative_scan_defaults(self):
+        root = Path(tempfile.mkdtemp())
+        path = root / "config.json"
+        path.write_text(json.dumps({
+            "checker": {"workers": 8, "auto_detect_type": True},
+            "fetch": {"auto_check": True},
+        }), encoding="utf-8")
+        settings = Settings(path=path)
+        self.assertEqual(settings.get("checker.workers"), 1)
+        self.assertFalse(settings.get("checker.auto_detect_type"))
+        self.assertFalse(settings.get("fetch.auto_check"))
+        self.assertEqual(settings.get("network_safety_profile_version"), 1)
+
+    def test_fetcher_uses_system_proxy_and_identifies_itself(self):
+        from app.fetcher import UA
+        class Response(io.BytesIO):
+            headers = {"Content-Encoding": ""}
+            def __enter__(self): return self
+            def __exit__(self, *args): self.close()
+        class Opener:
+            def open(self, request, timeout=0): return Response(b"1.2.3.4:8080\\n")
+        with patch("app.fetcher.urllib.request.build_opener", return_value=Opener()) as build:
+            self.assertEqual(http_get("https://example.test/list"), b"1.2.3.4:8080\\n")
+            build.assert_called_once_with()
+        self.assertTrue(UA.startswith("ProxySwitcherNG/"))
+
+    def test_source_download_concurrency_is_one_even_if_more_requested(self):
+        from app.fetcher import FetchJob
+        job = FetchJob([], None, None, lambda event: None, threads=8)
+        self.assertEqual(job.threads, 1)
+
+    def test_geo_queue_rejects_private_and_non_ip_values(self):
+        from app.geo import GeoResolver
+        root = Path(tempfile.mkdtemp())
+        settings = Settings(path=root / "config.json")
+        resolver = GeoResolver(SimpleNamespace(all=lambda: []), settings, cache_path=root / "geo.json")
+        for value in ("127.0.0.1", "192.168.1.10", "10.0.0.5", "localhost"):
+            resolver.enqueue(value)
+        self.assertEqual(resolver._pending, {})
+        resolver.enqueue("8.8.8.8")
+        self.assertIn("8.8.8.8", resolver._pending)
+
+    def test_checker_worker_pool_is_hard_capped_at_two(self):
+        settings = SimpleNamespace(get=lambda key, default=None: 99 if key == "checker.workers" else default)
+        proxies = [Proxy(f"192.0.2.{i}", 8080, "http") for i in range(1, 5)]
+        job = CheckJob(proxies, settings, lambda event: None)
+        with patch("app.checker.threading.Thread") as thread:
+            job.start()
+        self.assertEqual(thread.call_count, 3)  # two workers plus the completion waiter
+
+    def test_startup_does_not_launch_external_ip_detection(self):
+        source = (Path(__file__).resolve().parent.parent / "app" / "core.py").read_text("utf-8")
+        self.assertNotIn("self.detect_my_ip_async()", source)
+        self.assertNotIn("def detect_my_ip_async", source)
