@@ -1151,3 +1151,28 @@ class TestPortableBuildPolicy(unittest.TestCase):
         self.assertIn("collect_data_files('customtkinter')", spec)
         self.assertIn("upx=False", spec)
         self.assertNotIn("collect_all(", spec)
+
+
+class TestHttpsActivationPolicy(unittest.TestCase):
+    def test_http_only_proxy_is_not_activated_when_https_is_required(self):
+        settings = Settings(path=Path(tempfile.mkdtemp()) / "config.json")
+        settings.set("rotation.require_https", True)
+        gateway = LocalProxyGateway(port=0, socks_port=0)
+        self.addCleanup(gateway.stop)
+        proxy = Proxy("192.0.2.90", 8080, "http")
+        proxy.status = ALIVE
+        proxy.https_ok = False
+        rotator = Rotator(ProxyStore(), settings, gateway, lambda *args, **kwargs: None)
+
+        self.assertFalse(rotator.activate(proxy))
+        self.assertIsNone(gateway.get_upstream())
+
+    def test_existing_profile_migration_requires_https_by_default(self):
+        path = Path(tempfile.mkdtemp()) / "config.json"
+        path.write_text(json.dumps({
+            "network_safety_profile_version": 1,
+            "rotation": {"require_https": False},
+        }), encoding="utf-8")
+        settings = Settings(path=path)
+        self.assertTrue(settings.get("rotation.require_https"))
+        self.assertEqual(settings.get("network_safety_profile_version"), 2)

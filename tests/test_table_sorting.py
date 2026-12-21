@@ -43,3 +43,27 @@ class TestDefaultProxyOrdering(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLiveLatencyResort(unittest.TestCase):
+    def test_visible_rows_are_reordered_when_ping_changes(self):
+        slow = Proxy("192.0.2.31", 8080)
+        slow.latency_ms = 500
+        fast = Proxy("192.0.2.32", 8080)
+        fast.latency_ms = 100
+
+        class FakeTree:
+            def __init__(self):
+                self.order = [slow.key, fast.key]
+            def exists(self, key):
+                return key in self.order
+            def move(self, key, _parent, index):
+                self.order.remove(key)
+                self.order.insert(index, key)
+
+        table = SimpleNamespace(
+            _data=[slow, fast], sort_col="latency", sort_desc=False,
+            tree=FakeTree(), _update_headings=lambda: None,
+        )
+        ProxyTable.resort(table)
+        self.assertEqual(table.tree.order, [fast.key, slow.key])
