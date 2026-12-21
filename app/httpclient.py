@@ -21,8 +21,7 @@ from urllib.parse import urlsplit, urljoin
 
 from . import socks
 
-DEFAULT_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-              "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+DEFAULT_UA = "ProxySwitcherNG/1.6.13 (Windows; proxy connectivity checker)"
 MAX_HEADER_BYTES = 64 * 1024
 MAX_BODY_BYTES = 512 * 1024
 
