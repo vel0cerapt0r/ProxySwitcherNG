@@ -161,7 +161,7 @@ class ProxyTable(ttk.Frame):
         # Apply the final order in one Tcl call. Per-row Treeview.move calls
         # can freeze the Tk event loop when thousands of rows shift after a fetch.
         desired = [proxy.key for proxy in visible]
-        if self.tree.get_children("") != tuple(desired):
+        if list(self.tree.get_children("")) != desired:
             self.tree.set_children("", *desired)
 
         if selected:
