@@ -167,6 +167,85 @@ class TestLocalProxyGateway(unittest.TestCase):
             b"GET http://example.invalid/through-upstream HTTP/1.1",
         )
 
+    def test_https_connect_is_tunneled_through_selected_http_proxy(self):
+        class ConnectEchoHandler(socketserver.BaseRequestHandler):
+            def handle(self):
+                data = b""
+                while b"\r\n\r\n" not in data:
+                    chunk = self.request.recv(4096)
+                    if not chunk:
+                        return
+                    data += chunk
+                self.server.received.append(data.split(b"\r\n", 1)[0])
+                self.request.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                while True:
+                    chunk = self.request.recv(4096)
+                    if not chunk:
+                        return
+                    self.request.sendall(chunk)
+
+        upstream = socketserver.ThreadingTCPServer(("127.0.0.1", 0), ConnectEchoHandler)
+        upstream.received = []
+        thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(upstream.server_close)
+        self.addCleanup(upstream.shutdown)
+
+        proxy = Proxy("127.0.0.1", upstream.server_address[1], "http")
+        ok, message = self.gateway.start(proxy)
+        self.assertTrue(ok, message)
+        client = socket.create_connection(("127.0.0.1", self.gateway.port), timeout=3)
+        self.addCleanup(client.close)
+        client.settimeout(3)
+        client.sendall(
+            b"CONNECT example.invalid:443 HTTP/1.1\r\n"
+            b"Host: example.invalid:443\r\n\r\n"
+        )
+        response = b""
+        while b"\r\n\r\n" not in response:
+            response += client.recv(1024)
+        self.assertIn(b"200 Connection Established", response)
+        client.sendall(b"tls-tunnel-payload")
+        self.assertEqual(client.recv(64), b"tls-tunnel-payload")
+        self.assertEqual(upstream.received[0], b"CONNECT example.invalid:443 HTTP/1.1")
+
+    def test_selected_proxy_failure_never_falls_back_to_direct_connection(self):
+        origin_requests = []
+
+        class RecordingOriginHandler(_OriginHandler):
+            def do_GET(self):
+                origin_requests.append(self.path)
+                super().do_GET()
+
+        origin = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RecordingOriginHandler)
+        origin_thread = threading.Thread(target=origin.serve_forever, daemon=True)
+        origin_thread.start()
+        self.addCleanup(origin.server_close)
+        self.addCleanup(origin.shutdown)
+
+        unavailable = socket.socket()
+        unavailable.bind(("127.0.0.1", 0))
+        dead_port = unavailable.getsockname()[1]
+        unavailable.close()
+        proxy = Proxy("127.0.0.1", dead_port, "http")
+        ok, message = self.gateway.start(proxy)
+        self.assertTrue(ok, message)
+
+        client = socket.create_connection(("127.0.0.1", self.gateway.port), timeout=3)
+        self.addCleanup(client.close)
+        client.sendall(
+            f"GET http://127.0.0.1:{origin.server_address[1]}/must-not-leak HTTP/1.1\r\n"
+            f"Host: 127.0.0.1:{origin.server_address[1]}\r\nConnection: close\r\n\r\n".encode()
+        )
+        response = b""
+        while True:
+            part = client.recv(4096)
+            if not part:
+                break
+            response += part
+        self.assertIn(b"502 Bad Gateway", response)
+        self.assertEqual(origin_requests, [])
+
     def test_switch_to_direct_does_not_stop_listener(self):
         ok, message = self.gateway.start(None)
         self.assertTrue(ok, message)
