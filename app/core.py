@@ -79,7 +79,6 @@ class Core:
         self.geo.start()
         self.geo.apply_cached()
         self.rotator.start()
-        self.detect_my_ip_async()
 
     # ---------- события ----------
     def emit(self, kind: str, **data) -> None:
@@ -102,13 +101,6 @@ class Core:
 
     def _geo_updated(self, n: int) -> None:
         self.emit("geo", count=n)
-
-    def detect_my_ip_async(self) -> None:
-        def run():
-            ip = checker.detect_my_ip(self.settings)
-            self.my_ip = ip
-            self.emit("myip", ip=ip)
-        threading.Thread(target=run, daemon=True).start()
 
     # ---------- поиск ----------
     @property
