@@ -1,4 +1,4 @@
-name: Build ProxySwitcherNG for Windows
+name: Build ProxySwitcherNG portable for Windows
 
 on:
   workflow_dispatch:
@@ -34,39 +34,50 @@ jobs:
           python -m compileall -q run.py app tests
           python -m unittest discover -s tests -v
 
-      - name: Build application
+      - name: Build portable application
         shell: cmd
         run: call build.bat
 
-      - name: Install Inno Setup
+      - name: Package portable companion files
         shell: pwsh
         run: |
-          choco install innosetup --yes --no-progress
-          $candidates = @(
-            (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'),
-            (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
-            (Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe')
+          $app = 'dist\ProxySwitcherNG'
+          if (-not (Test-Path "$app\ProxySwitcherNG.exe")) { throw 'Portable EXE was not produced' }
+          if (-not (Test-Path 'browser_bridge\manifest.json')) { throw 'Browser Bridge source is missing' }
+          New-Item -ItemType Directory -Force -Path "$app\browser_bridge" | Out-Null
+          Copy-Item -Path 'browser_bridge\*' -Destination "$app\browser_bridge" -Recurse -Force
+          if (-not (Test-Path "$app\browser_bridge\manifest.json")) { throw 'Browser Bridge was not packaged' }
+          @'
+          ProxySwitcherNG — portable build
+
+          Run ProxySwitcherNG.exe from this folder. No installer is required.
+          Keep the complete folder together; do not move the EXE out of it.
+          Browser companion files are in the browser_bridge subfolder.
+          The browser extension is optional and must be loaded manually in Chromium.
+          '@ | Set-Content -Path "$app\PORTABLE-README.txt" -Encoding UTF8
+
+      - name: Verify portable package
+        shell: pwsh
+        run: |
+          $app = 'dist\ProxySwitcherNG'
+          $required = @(
+            "$app\ProxySwitcherNG.exe",
+            "$app\PORTABLE-README.txt",
+            "$app\browser_bridge\manifest.json",
+            "$app\browser_bridge\service_worker.js",
+            "$app\browser_bridge\popup.js"
           )
-          $compiler = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $compiler) { throw 'ISCC.exe not found after installing Inno Setup' }
-          "INNO_COMPILER=$compiler" | Out-File -FilePath $env:GITHUB_ENV -Append
+          foreach ($file in $required) {
+            if (-not (Test-Path $file)) { throw "Required portable file missing: $file" }
+          }
+          if (Test-Path 'installer_output\ProxySwitcherNG-Setup-1.6.13.exe') {
+            Write-Host 'Installer output exists in workspace but will not be included in the portable artifact.'
+          }
 
-      - name: Build installer
-        shell: pwsh
-        run: '& "$env:INNO_COMPILER" installer.iss'
-
-      - name: Verify build outputs
-        shell: pwsh
-        run: |
-          if (-not (Test-Path 'dist\ProxySwitcherNG\ProxySwitcherNG.exe')) { throw 'Application EXE was not produced' }
-          if (-not (Test-Path 'installer_output\ProxySwitcherNG-Setup-1.6.13.exe')) { throw 'Installer was not produced' }
-
-      - name: Upload Windows build
+      - name: Upload portable Windows build
         uses: actions/upload-artifact@v4
         with:
-          name: ProxySwitcherNG-1.6.13-Windows-x64
-          path: |
-            dist/ProxySwitcherNG/
-            installer_output/ProxySwitcherNG-Setup-1.6.13.exe
+          name: ProxySwitcherNG-1.6.13-Portable-Windows-x64
+          path: dist/ProxySwitcherNG/
           if-no-files-found: error
           retention-days: 30
