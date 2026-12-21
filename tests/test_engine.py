@@ -1033,3 +1033,21 @@ class TestFetchButtonPolicy(unittest.TestCase):
                  if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                  and node.func.attr == "_start_check"]
         self.assertEqual(calls, [], "Finding proxies must not launch proxy checks automatically")
+
+
+class TestGatewayStartupPolicy(unittest.TestCase):
+    def test_core_does_not_bind_local_proxy_ports_during_application_startup(self):
+        import ast
+        source = (Path(__file__).resolve().parent.parent / "app" / "core.py").read_text("utf-8")
+        tree = ast.parse(source)
+        core_class = next(node for node in tree.body
+                          if isinstance(node, ast.ClassDef) and node.name == "Core")
+        init = next(node for node in core_class.body
+                    if isinstance(node, ast.FunctionDef) and node.name == "__init__")
+        gateway_starts = [node for node in ast.walk(init)
+                          if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                          and node.func.attr == "start"
+                          and isinstance(node.func.value, ast.Attribute)
+                          and node.func.value.attr == "gateway"]
+        self.assertEqual(gateway_starts, [],
+                         "Local HTTP/SOCKS listeners must start only when proxy features are enabled")
