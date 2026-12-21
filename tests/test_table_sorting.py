@@ -68,3 +68,28 @@ class TestLiveLatencyResort(unittest.TestCase):
         table._sort_data = lambda: ProxyTable._sort_data(table)
         ProxyTable.resort(table)
         self.assertEqual(table.tree.order, [fast.key, slow.key])
+
+
+class TestSortClickDoesNotRebuildRows(unittest.TestCase):
+    def test_latency_header_sorts_existing_rows_without_rebuilding_tree(self):
+        slow = Proxy("192.0.2.41", 8080)
+        slow.latency_ms = 700
+        fast = Proxy("192.0.2.42", 8080)
+        fast.latency_ms = 90
+
+        class FakeTree:
+            def __init__(self): self.order = [slow.key, fast.key]
+            def exists(self, key): return key in self.order
+            def move(self, key, _parent, index):
+                self.order.remove(key)
+                self.order.insert(index, key)
+
+        table = SimpleNamespace(
+            sort_col="status", sort_desc=False, _data=[slow, fast], tree=FakeTree(),
+            _sort_data=lambda: ProxyTable._sort_data(table),
+            _update_headings=lambda: None,
+            resort=lambda: ProxyTable.resort(table),
+            set_data=lambda *args, **kwargs: self.fail("sorting must not rebuild all rows"),
+        )
+        ProxyTable.sort_by(table, "latency")
+        self.assertEqual(table.tree.order, [fast.key, slow.key])

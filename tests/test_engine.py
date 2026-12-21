@@ -1179,3 +1179,30 @@ class TestHttpsActivationPolicy(unittest.TestCase):
         settings = Settings(path=path)
         self.assertTrue(settings.get("rotation.require_https"))
         self.assertEqual(settings.get("network_safety_profile_version"), 2)
+
+
+class TestCheckCompletionRefreshPolicy(unittest.TestCase):
+    def test_unfiltered_all_view_uses_incremental_refresh(self):
+        from app.ui.main import MainWindow
+        ui = MainWindow.__new__(MainWindow)
+        calls = []
+        ui.folder = "all"
+        ui.hide_dead_var = SimpleNamespace(get=lambda: False)
+        ui.search_var = SimpleNamespace(get=lambda: "")
+        ui.table = SimpleNamespace(resort=lambda: calls.append("resort"))
+        ui._update_counts = lambda: calls.append("counts")
+        ui._update_folder_buttons = lambda: calls.append("folders")
+        ui.refresh_view = lambda: calls.append("full_rebuild")
+        ui._finish_check_refresh()
+        self.assertEqual(calls, ["resort", "counts", "folders"])
+
+    def test_filtered_view_rebuilds_to_remove_nonmatching_rows(self):
+        from app.ui.main import MainWindow
+        ui = MainWindow.__new__(MainWindow)
+        calls = []
+        ui.folder = "alive"
+        ui.hide_dead_var = SimpleNamespace(get=lambda: False)
+        ui.search_var = SimpleNamespace(get=lambda: "")
+        ui.refresh_view = lambda: calls.append("full_rebuild")
+        ui._finish_check_refresh()
+        self.assertEqual(calls, ["full_rebuild"])

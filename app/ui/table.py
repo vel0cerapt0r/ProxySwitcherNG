@@ -219,8 +219,7 @@ class ProxyTable(ttk.Frame):
             self.sort_col, self.sort_desc = col, col in ("latency", "checked", "speed", "reliability")
             if col == "latency":
                 self.sort_desc = False
-        self._sort_data()
-        self.set_data(self._data, keep_selection=True)
+        self.resort()
 
     def _sort_data(self) -> None:
         col = self.sort_col
