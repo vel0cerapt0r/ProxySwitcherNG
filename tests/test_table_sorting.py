@@ -112,6 +112,7 @@ class TestIncrementalTableRefresh(unittest.TestCase):
                 self.order = [first.key, stale.key]
                 self.selected = [first.key]
                 self.full_clears = 0
+                self.batch_reorders = 0
             def exists(self, key):
                 return key in self.items
             def delete(self, *keys):
@@ -131,6 +132,9 @@ class TestIncrementalTableRefresh(unittest.TestCase):
                 self.order.insert(index, key)
             def get_children(self, _parent):
                 return list(self.order)
+            def set_children(self, _parent, *keys):
+                self.batch_reorders += 1
+                self.order = list(keys)
             def selection(self):
                 return self.selected
             def selection_set(self, keys):
@@ -154,6 +158,7 @@ class TestIncrementalTableRefresh(unittest.TestCase):
             ProxyTable.sync_data(table, [first, newcomer])
 
         self.assertEqual(tree.full_clears, 0)
+        self.assertEqual(tree.batch_reorders, 1)
         self.assertEqual(tree.order, [newcomer.key, first.key])
         self.assertNotIn(stale.key, tree.items)
         self.assertIn(newcomer.key, tree.items)

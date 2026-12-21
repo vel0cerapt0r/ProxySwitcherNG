@@ -158,16 +158,11 @@ class ProxyTable(ttk.Frame):
             else:
                 self._insert(proxy)
 
-        # Reorder only when the current order differs from the desired order.
-        current = list(self.tree.get_children(""))
-        for index, proxy in enumerate(visible):
-            key = proxy.key
-            if index < len(current) and current[index] == key:
-                continue
-            if key in current:
-                current.remove(key)
-            self.tree.move(key, "", index)
-            current.insert(index, key)
+        # Apply the final order in one Tcl call. Per-row Treeview.move calls
+        # can freeze the Tk event loop when thousands of rows shift after a fetch.
+        desired = [proxy.key for proxy in visible]
+        if list(self.tree.get_children("")) != desired:
+            self.tree.set_children("", *desired)
 
         if selected:
             kids = [key for key in selected if self.tree.exists(key)]

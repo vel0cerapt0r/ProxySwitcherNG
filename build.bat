@@ -4,7 +4,7 @@ set PYTHONUTF8=1
 cd /d "%~dp0"
 
 echo ============================================
-echo   ProxySwitcherNG 1.6.18 - portable build
+echo   ProxySwitcherNG 1.6.19 - portable build
 echo ============================================
 
 where python >nul 2>nul
