@@ -763,6 +763,7 @@ class TestStorageAndRotation(unittest.TestCase):
 
     def test_rotation_choice(self):
         a, b, c, d = self._fill()
+        self.settings.set("rotation.require_https", False)
         gateway = LocalProxyGateway(port=0)
         self.addCleanup(gateway.stop)
         rot = Rotator(self.store, self.settings, gateway, lambda *args, **kw: None)

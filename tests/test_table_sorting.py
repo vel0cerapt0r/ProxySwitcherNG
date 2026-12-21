@@ -65,5 +65,6 @@ class TestLiveLatencyResort(unittest.TestCase):
             _data=[slow, fast], sort_col="latency", sort_desc=False,
             tree=FakeTree(), _update_headings=lambda: None,
         )
+        table._sort_data = lambda: ProxyTable._sort_data(table)
         ProxyTable.resort(table)
         self.assertEqual(table.tree.order, [fast.key, slow.key])
