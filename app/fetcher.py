@@ -13,8 +13,7 @@ from typing import Callable, Optional
 from .models import Proxy
 from .sources import Source, parse_source_payload
 
-UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+UA = "ProxySwitcherNG/1.6.13 (Windows; public proxy-list downloader)"
 
 
 def _bounded_decompress(data: bytes, wbits: int, max_bytes: int) -> bytes:
@@ -33,7 +32,7 @@ def _bounded_decompress(data: bytes, wbits: int, max_bytes: int) -> bytes:
 
 
 def http_get(url: str, timeout: float = 20.0, max_bytes: int = 12 * 1024 * 1024) -> bytes:
-    """GET напрямую; ограничивает размер тела до и после gzip/deflate."""
+    """GET с системными настройками proxy; ограничивает размер тела."""
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
         raise ValueError("Источник должен иметь HTTP- или HTTPS-адрес")
@@ -45,7 +44,7 @@ def http_get(url: str, timeout: float = 20.0, max_bytes: int = 12 * 1024 * 1024)
         "Accept-Encoding": "gzip, deflate",
         "Connection": "close",
     })
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener()
     with opener.open(req, timeout=timeout) as resp:
         data = resp.read(max_bytes + 1)
         enc = (resp.headers.get("Content-Encoding") or "").strip().lower()
@@ -79,12 +78,12 @@ class FetchJob:
     """Фоновая загрузка всех включённых источников."""
 
     def __init__(self, sources: list[Source], store, settings,
-                 on_event: Callable[[FetchEvent], None], threads: int = 8):
+                 on_event: Callable[[FetchEvent], None], threads: int = 1):
         self.sources = [s for s in sources if s.enabled]
         self.store = store
         self.settings = settings
         self.on_event = on_event
-        self.threads = threads
+        self.threads = 1  # Serialize source downloads; avoid bursty network activity.
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self.total_found = 0
