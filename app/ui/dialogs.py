@@ -404,8 +404,6 @@ class SettingsDialog(BaseDialog):
         self._check(f, "checker.verify_tls", "Проверять TLS-сертификаты сайтов",
                     "Отключите, если прокси подменяют сертификаты и вы это допускаете.")
         self._check(f, "geo.enabled", "Определять страну/город/провайдера (ip-api.com)")
-        self._check(f, "fetch.auto_check", "Автоматически проверять прокси после поиска",
-                    "Кнопка «Найти прокси» сразу запускает проверку свежего списка.")
         ctk.CTkLabel(f, text="Тестовые цели", font=self.f_bold,
                      text_color=self.pal["fg"]).pack(anchor="w", pady=(14, 0))
         self._entry(f, "targets.http_url", "HTTP-цель (быстрая, отвечает 204):")

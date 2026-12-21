@@ -101,7 +101,7 @@ DEFAULTS: dict = {
     },
     "geo": {"enabled": True, "cache_days": 30},
     "sources": [],          # заполняется sources.default_sources()
-    "fetch": {"limit_per_source": 4000, "timeout_sec": 20, "auto_check": True,
+    "fetch": {"limit_per_source": 4000, "timeout_sec": 20, "auto_check": False,
               "auto_refresh": False, "refresh_interval_min": 60},
 }
 

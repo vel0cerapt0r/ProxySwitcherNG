@@ -90,7 +90,7 @@ class MainWindow(ctk.CTk):
         self._log(f"{APP_TITLE} запущен. Данные: {data_dir()}", "info")
         self._log("Режим локального шлюза: системные сетевые настройки Windows не изменяются.")
         if not len(self.core.store):
-            self._log("Нажмите «Найти прокси» — программа соберёт бесплатные списки и сразу их проверит.")
+            self._log("Нажмите «Найти прокси» для загрузки списков; проверка запускается отдельно кнопкой «Проверить все».")
         if not theme.is_windows():
             self._log("Внимание: не Windows — переключение системного прокси работает в режиме эмуляции.", "warn")
         self.after(80, self._pump)
@@ -714,11 +714,8 @@ class MainWindow(ctk.CTk):
                       f"Всего в базе: {len(self.core.store)}", "ok")
             self.refresh_view()
             self.lbl_progress.configure(text="списки загружены")
-            if self.core.settings.get("fetch.auto_check", True):
-                fresh = [p for p in self.core.store.all() if p.status == "unknown"]
-                if fresh:
-                    self._log(f"Автопроверка новых прокси: {len(fresh)} шт.")
-                    self._start_check(fresh)
+            # Поиск только загружает списки. Проверка выполняется отдельно
+            # и только по явной команде пользователя «Проверить все».
         elif k == "check_start":
             self._progress = (0, d.get("total", 0), 0)
             self.progress.set(0)

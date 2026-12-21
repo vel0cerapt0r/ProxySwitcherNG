@@ -1003,3 +1003,33 @@ class TestLiveNetwork(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestFetchButtonPolicy(unittest.TestCase):
+    def test_fetch_completion_never_starts_proxy_checks_automatically(self):
+        import ast
+        source = (Path(__file__).resolve().parent.parent / "app" / "ui" / "main.py").read_text("utf-8")
+        tree = ast.parse(source)
+        handler = next(node for node in ast.walk(tree)
+                       if isinstance(node, ast.FunctionDef) and node.name == "_handle")
+        fetch_branch = None
+        for node in ast.walk(handler):
+            if isinstance(node, ast.If):
+                branches = [(node.test, node.body)] + [
+                    (item.test, item.body) for item in node.orelse if isinstance(item, ast.If)
+                ]
+                for condition, body in branches:
+                    if isinstance(condition, ast.Compare) and isinstance(condition.left, ast.Name) and condition.left.id == "k":
+                        if any(isinstance(op, ast.Eq) for op in condition.ops) and any(
+                            isinstance(value, ast.Constant) and value.value == "fetch_done"
+                            for value in condition.comparators
+                        ):
+                            fetch_branch = body
+                            break
+            if fetch_branch is not None:
+                break
+        self.assertIsNotNone(fetch_branch, "fetch_done handler branch must exist")
+        calls = [node for statement in fetch_branch for node in ast.walk(statement)
+                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                 and node.func.attr == "_start_check"]
+        self.assertEqual(calls, [], "Finding proxies must not launch proxy checks automatically")
