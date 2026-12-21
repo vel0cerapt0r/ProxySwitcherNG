@@ -195,6 +195,8 @@ class TestBrowserBridgeStartup(unittest.TestCase):
     def test_optional_bridge_starts_when_enabled(self):
         core = Core.__new__(Core)
         core.browser_proxy_enabled = True
+        core.gateway = SimpleNamespace(running=True)
+        core.rotator = SimpleNamespace(active=None)
         core.browser_bridge = SimpleNamespace(start=lambda: (True, "started"))
         core.events = []
         core.emit = lambda kind, **data: core.events.append((kind, data))
