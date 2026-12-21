@@ -43,20 +43,6 @@ class CheckEvent:
     message: str = ""
 
 
-def detect_my_ip(settings, timeout: float = 8.0) -> str:
-    """Наш реальный IP — нужен, чтобы понять, «палит» ли прокси адрес."""
-    for url in settings.get("targets.myip_urls", ["https://api.ipify.org"]):
-        try:
-            r = httpclient.fetch(None, url, timeout=timeout, max_bytes=4096)
-            if r.ok:
-                m = _IP_RE.search(r.text)
-                if m:
-                    return m.group(0)
-        except Exception:
-            continue
-    return ""
-
-
 def parse_judge(body: str) -> dict:
     """Понимает httpbin, cloudflare trace, ipify, ip-api и «azenv»-подобные ответы."""
     info: dict = {"ip": "", "headers": {}, "country": "", "city": "", "isp": ""}
@@ -187,7 +173,7 @@ class CheckJob:
             requested_workers = int(self.settings.get("checker.workers", 8))
         except (TypeError, ValueError):
             requested_workers = 8
-        n = max(1, min(12, requested_workers, max(1, self.total)))
+        n = max(1, min(2, requested_workers, max(1, self.total)))
         for i in range(n):
             t = threading.Thread(target=self._worker, name=f"chk{i}", daemon=True)
             t.start()
