@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import threading
 import time
@@ -63,6 +64,13 @@ class GeoResolver:
     def enqueue(self, ip: str) -> None:
         if not self.enabled or not ip:
             return
+        try:
+            address = ipaddress.ip_address(str(ip).strip())
+        except ValueError:
+            return
+        if not address.is_global:
+            return
+        ip = str(address)
         with self._lock:
             if ip in self.cache or ip in self._pending:
                 return
@@ -127,8 +135,8 @@ class GeoResolver:
             try:
                 req = urllib.request.Request(
                     BATCH_URL, data=json.dumps(batch).encode(),
-                    headers={"Content-Type": "application/json", "User-Agent": "ProxySwitcherNG"})
-                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                    headers={"Content-Type": "application/json", "User-Agent": "ProxySwitcherNG/1.6.13 (Windows; IP geolocation lookup)"})
+                opener = urllib.request.build_opener()
                 with opener.open(req, timeout=20) as resp:
                     data = json.loads(resp.read().decode("utf-8", "replace"))
             except Exception:
