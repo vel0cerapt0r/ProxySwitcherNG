@@ -1189,12 +1189,17 @@ class TestCheckCompletionRefreshPolicy(unittest.TestCase):
         ui.folder = "all"
         ui.hide_dead_var = SimpleNamespace(get=lambda: False)
         ui.search_var = SimpleNamespace(get=lambda: "")
-        ui.table = SimpleNamespace(resort=lambda: calls.append("resort"))
+        ui.table = SimpleNamespace(
+            update_row=lambda proxy: calls.append("row"),
+            resort=lambda: calls.append("resort"),
+        )
+        ui._pending_check_rows = {"proxy": Proxy("192.0.2.55", 8080)}
         ui._update_counts = lambda: calls.append("counts")
         ui._update_folder_buttons = lambda: calls.append("folders")
         ui.refresh_view = lambda: calls.append("full_rebuild")
         ui._finish_check_refresh()
-        self.assertEqual(calls, ["resort", "counts", "folders"])
+        self.assertEqual(calls, ["row", "resort", "counts", "folders"])
+        self.assertEqual(ui._pending_check_rows, {})
 
     def test_filtered_view_rebuilds_to_remove_nonmatching_rows(self):
         from app.ui.main import MainWindow
