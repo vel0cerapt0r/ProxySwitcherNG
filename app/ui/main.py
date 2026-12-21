@@ -362,7 +362,7 @@ class MainWindow(ctk.CTk):
     def refresh_view(self) -> None:
         data = filter_proxies(self.core.store.all(), self.folder, self.search_var.get(),
                               hide_dead=bool(self.hide_dead_var.get()))
-        self.table.set_data(data)
+        self.table.sync_data(data)
         self.table.set_active(self.core.rotator.active.key if self.core.rotator.active else None)
         self._update_folder_buttons()
         self._update_counts()
