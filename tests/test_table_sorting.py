@@ -58,6 +58,7 @@ class TestLiveLatencyResort(unittest.TestCase):
             def exists(self, key):
                 return key in self.order
             def move(self, key, _parent, index):
+                self.move_calls += 1
                 self.order.remove(key)
                 self.order.insert(index, key)
 
@@ -113,6 +114,7 @@ class TestIncrementalTableRefresh(unittest.TestCase):
                 self.selected = [first.key]
                 self.full_clears = 0
                 self.batch_reorders = 0
+                self.move_calls = 0
             def exists(self, key):
                 return key in self.items
             def delete(self, *keys):
@@ -158,7 +160,8 @@ class TestIncrementalTableRefresh(unittest.TestCase):
             ProxyTable.sync_data(table, [first, newcomer])
 
         self.assertEqual(tree.full_clears, 0)
-        self.assertEqual(tree.batch_reorders, 1)
+        self.assertEqual(tree.batch_reorders, 0)
+        self.assertEqual(tree.move_calls, 1)
         self.assertEqual(tree.order, [newcomer.key, first.key])
         self.assertNotIn(stale.key, tree.items)
         self.assertIn(newcomer.key, tree.items)
