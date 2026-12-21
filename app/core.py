@@ -58,11 +58,7 @@ class Core:
         self.browser_bridge = BrowserBridgeServer(
             self._browser_bridge_status, port=int(self.settings.get("gateway.bridge_port", 17892) or 17892)
         )
-        # Bind local HTTP/SOCKS listeners only when the user enabled browser
-        # integration. Manual proxy activation starts the gateway on demand.
-        if self.browser_proxy_enabled:
-            gateway_ok, gateway_message = self.gateway.start(None)
-            self.emit("log" if gateway_ok else "error", message=gateway_message)
+        # Manual proxy activation or explicit browser integration starts the gateway on demand.
         self.rotator = Rotator(self.store, self.settings, self.gateway, self._rotator_event, self.system_proxy)
         self._start_browser_bridge()
         self.rotator.enabled = bool(self.settings.get("rotation.enabled", False))
@@ -222,6 +218,11 @@ class Core:
         """Start the optional browser companion only when the user enabled it."""
         if not self.browser_proxy_enabled:
             return False
+        if not self.gateway.running:
+            ok, message = self.gateway.start(self.rotator.active)
+            if not ok:
+                self.emit("error", message="Не удалось запустить локальный шлюз: " + message)
+                return False
         ok, message = self.browser_bridge.start()
         self.emit("log" if ok else "error", message=message)
         return bool(ok)
