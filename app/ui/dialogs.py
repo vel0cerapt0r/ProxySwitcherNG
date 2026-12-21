@@ -514,7 +514,9 @@ class SettingsDialog(BaseDialog):
             f, text="HTTP-шлюз для браузеров: 127.0.0.1:17890.\n"
                     "SOCKS5-шлюз для совместимых приложений: 127.0.0.1:17891.\n\n"
                     "Оба шлюза используют выбранный в ProxySwitcherNG внешний прокси. "
-                    "Системный прокси Windows, DNS и маршруты не изменяются.",
+                    "При активации WinINET текущего пользователя направляется на локальный шлюз; "
+                    "внешний адрес прокси напрямую в Windows не записывается. "
+                    "DNS и маршруты не меняются.",
             font=self.f_small, text_color=self.pal["dim"], justify="left", wraplength=740,
         ).pack(anchor="w", pady=(0, 12))
         self._check(
