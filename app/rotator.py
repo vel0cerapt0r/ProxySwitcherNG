@@ -55,7 +55,13 @@ class Rotator:
             if countries and p.country.upper() not in countries:
                 continue
             out.append(p)
-        out.sort(key=lambda p: p.quality(), reverse=True)
+        # Measured response latency is the primary selection criterion.
+        # Quality is only a tie-breaker; unmeasured proxies sort last.
+        out.sort(key=lambda p: (
+            p.latency_ms is None,
+            p.latency_ms if p.latency_ms is not None else 10 ** 9,
+            -p.quality(),
+        ))
         return out
 
     def pick_next(self) -> Optional[Proxy]:
