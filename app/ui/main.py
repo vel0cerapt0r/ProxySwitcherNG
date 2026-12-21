@@ -632,6 +632,7 @@ class MainWindow(ctk.CTk):
                     self.table.update_row(proxy)
                 for proxy in batch:
                     self._pending_check_rows.pop(proxy.key, None)
+                self.table.resort()
                 self._last_check_rows_flush = now
             if self._pending_refresh and now >= self._pending_refresh:
                 self.refresh_view()
@@ -751,6 +752,7 @@ class MainWindow(ctk.CTk):
             p = d.get("proxy")
             if p is not None:
                 self.table.update_row(p)
+                self.table.resort()
                 self._update_header()
             if not d.get("ok"):
                 self._log(d.get("message", ""), "warn")

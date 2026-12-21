@@ -37,7 +37,7 @@ class Rotator:
         countries = {c.upper() for c in (cfg.get("countries") or [])}
         schemes = set(cfg.get("schemes") or ["http", "https", "socks4", "socks5"])
         only_fav = bool(cfg.get("only_favorites", False))
-        need_https = bool(cfg.get("require_https", False))
+        need_https = bool(cfg.get("require_https", True))
         out = []
         for p in self.store.all():
             if p.status != ALIVE:
@@ -81,6 +81,12 @@ class Rotator:
     # ---------- применение ----------
     def activate(self, p: Proxy, reason: str = "вручную") -> bool:
         with self.lock:
+            if self.settings.get("rotation.require_https", True) and not p.https_ok:
+                self.emit("error", message=(
+                    f"{p.address} не подключён: прокси не прошёл проверку HTTPS (CONNECT). "
+                    "Проверьте сервер повторно или отключите требование HTTPS в настройках."
+                ))
+                return False
             ok, msg = self.gateway.set_upstream(p)
             if ok and self.system_proxy is not None and self.settings.get("windows.apply_system_proxy", True):
                 ok, msg = self.system_proxy.apply_gateway(self.gateway.host, self.gateway.port)

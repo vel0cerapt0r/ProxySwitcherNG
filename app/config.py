@@ -71,7 +71,7 @@ DEFAULTS: dict = {
         "countries": [],
         "schemes": ["http", "https", "socks4", "socks5"],
         "only_favorites": False,
-        "require_https": False,
+        "require_https": True,
         "health_check_sec": 20,
         "fail_threshold": 2,
         "avoid_repeat": True,
@@ -136,6 +136,10 @@ class Settings:
                 self.data.setdefault("checker", {})["workers"] = 1
                 self.data.setdefault("checker", {})["auto_detect_type"] = False
                 self.data["network_safety_profile_version"] = 1
+            if safety_version < 2:
+                # A proxy is not suitable for normal browsing unless its HTTPS tunnel passed.
+                self.data.setdefault("rotation", {})["require_https"] = True
+                self.data["network_safety_profile_version"] = 2
                 self.save()
 
     def save(self) -> None:

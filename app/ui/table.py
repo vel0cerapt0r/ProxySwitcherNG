@@ -147,6 +147,14 @@ class ProxyTable(ttk.Frame):
         elif p.key in self.rows:
             self.rows.pop(p.key, None)
 
+    def resort(self) -> None:
+        """Reorder visible rows after ping/status values change without rebuilding the table."""
+        self._sort_data()
+        for index, proxy in enumerate(self._data[:MAX_ROWS]):
+            if self.tree.exists(proxy.key):
+                self.tree.move(proxy.key, "", index)
+        self._update_headings()
+
     def maybe_add(self, p: Proxy, predicate: Callable[[Proxy], bool]) -> None:
         """Добавляет строку, если прокси подходит под текущий фильтр и есть место."""
         if p.key in self.rows:
