@@ -50,7 +50,7 @@ jobs:
           $hash = (Get-FileHash "$app\ProxySwitcherNG.exe" -Algorithm SHA256).Hash
           @(
             'ProxySwitcherNG portable build'
-            'Version: 1.6.16'
+            'Version: 1.6.17'
             'Packaging: PyInstaller onedir'
             'UPX: disabled'
             "EXE SHA256: $hash"
@@ -81,14 +81,14 @@ jobs:
           foreach ($file in $required) {
             if (-not (Test-Path $file)) { throw "Required portable file missing: $file" }
           }
-          if (Test-Path 'installer_output\ProxySwitcherNG-Setup-1.6.16.exe') {
+          if (Test-Path 'installer_output\ProxySwitcherNG-Setup-1.6.17.exe') {
             Write-Host 'Installer output exists in workspace but will not be included in the portable artifact.'
           }
 
       - name: Upload portable Windows build
         uses: actions/upload-artifact@v4
         with:
-          name: ProxySwitcherNG-1.6.16-Portable-Windows-x64
+          name: ProxySwitcherNG-1.6.17-Portable-Windows-x64
           path: dist_portable_audit/ProxySwitcherNG/
           if-no-files-found: error
           retention-days: 30
