@@ -55,6 +55,7 @@ class TestLiveLatencyResort(unittest.TestCase):
         class FakeTree:
             def __init__(self):
                 self.order = [slow.key, fast.key]
+                self.move_calls = 0
             def exists(self, key):
                 return key in self.order
             def move(self, key, _parent, index):
@@ -130,6 +131,7 @@ class TestIncrementalTableRefresh(unittest.TestCase):
             def item(self, key, values=None, tags=None):
                 self.items[key] = {"values": values, "tags": tags}
             def move(self, key, _parent, index):
+                self.move_calls += 1
                 self.order.remove(key)
                 self.order.insert(index, key)
             def get_children(self, _parent):
