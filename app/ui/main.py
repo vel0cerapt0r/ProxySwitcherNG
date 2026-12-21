@@ -718,7 +718,8 @@ class MainWindow(ctk.CTk):
                 self._log(f"{src.name}: {d['error']}", "warn")
             else:
                 self._log(f"{src.name}: получено {d.get('found', 0)}, новых {d.get('added', 0)}", "ok")
-            self._schedule_refresh()
+            # Keep the existing table untouched while sources are downloading.
+            # The completed batch is rendered once in the fetch_done handler.
         elif k == "fetch_done":
             self._set_busy(self.core.checking)
             self._log(f"Поиск завершён: найдено {d.get('found', 0)}, добавлено {d.get('added', 0)}. "
