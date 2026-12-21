@@ -31,8 +31,10 @@ class FakeTree:
     def get_children(self, _parent):
         return tuple(self.order)
 
-    def set_children(self, _parent, *keys):
-        self.order = list(keys)
+    def move(self, key, _parent, index):
+        if key in self.order:
+            self.order.remove(key)
+        self.order.insert(index, key)
 
     def selection_set(self, keys):
         self.selected = list(keys)
