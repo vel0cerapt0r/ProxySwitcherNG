@@ -390,8 +390,8 @@ class SettingsDialog(BaseDialog):
     # ---- вкладки ----
     def _tab_checker(self, tab) -> None:
         f = self._scroll(tab)
-        self._slider(f, "checker.workers", "Потоков проверки", 4, 64, 60)
-        ctk.CTkLabel(f, text="Больше потоков — быстрее, но выше нагрузка на сеть. Для стабильной работы ограничено 64 потоками; обычно достаточно 24–48.",
+        self._slider(f, "checker.workers", "Потоков проверки", 1, 2, 1)
+        ctk.CTkLabel(f, text="Для снижения сетевой нагрузки одновременно проверяется не более двух прокси.",
                      font=self.f_small, text_color=self.pal["grey"], wraplength=740,
                      justify="left").pack(anchor="w")
         self._slider(f, "checker.timeout_ms", "Таймаут", 2000, 30000, 28, " мс")
