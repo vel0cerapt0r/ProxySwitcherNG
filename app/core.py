@@ -55,14 +55,16 @@ class Core:
         gateway_port = int(self.settings.get("gateway.port", 17890) or 17890)
         self.browser_proxy_enabled = bool(self.settings.get("windows.manage_browser_proxy", False))
         self.gateway = LocalProxyGateway(port=gateway_port, emit=self.emit)
-        gateway_ok, gateway_message = self.gateway.start(None)
-        self.emit("log", message=(gateway_message if gateway_ok else
-                                  "Локальный шлюз не запущен: " + gateway_message))
         self.browser_bridge = BrowserBridgeServer(
             self._browser_bridge_status, port=int(self.settings.get("gateway.bridge_port", 17892) or 17892)
         )
-        self._start_browser_bridge()
+        # Bind local HTTP/SOCKS listeners only when the user enabled browser
+        # integration. Manual proxy activation starts the gateway on demand.
+        if self.browser_proxy_enabled:
+            gateway_ok, gateway_message = self.gateway.start(None)
+            self.emit("log" if gateway_ok else "error", message=gateway_message)
         self.rotator = Rotator(self.store, self.settings, self.gateway, self._rotator_event, self.system_proxy)
+        self._start_browser_bridge()
         self.rotator.enabled = bool(self.settings.get("rotation.enabled", False))
         self.check_job: Optional[checker.CheckJob] = None
         self.fetch_job: Optional[FetchJob] = None
@@ -243,8 +245,10 @@ class Core:
     def configure_browser_proxy(self, enabled: bool) -> bool:
         """Publish the desired state for the optional Chrome/Edge companion extension."""
         if enabled and not self.gateway.running:
-            self.emit("error", message="Интеграция не включена: локальный HTTP-шлюз не запущен")
-            return False
+            ok, message = self.gateway.start(self.rotator.active)
+            if not ok:
+                self.emit("error", message="Не удалось запустить локальный шлюз: " + message)
+                return False
         if enabled and self.browser_bridge.server is None:
             ok, message = self.browser_bridge.start()
             if not ok:
