@@ -692,10 +692,14 @@ class MainWindow(ctk.CTk):
     def _finish_check_refresh(self) -> None:
         # Avoid rebuilding 2,500 Treeview rows after a scan in the default view.
         if self.folder == "all" and not self.hide_dead_var.get() and not self.search_var.get().strip():
+            for proxy in list(self._pending_check_rows.values()):
+                self.table.update_row(proxy)
+            self._pending_check_rows.clear()
             self.table.resort()
             self._update_counts()
             self._update_folder_buttons()
         else:
+            self._pending_check_rows.clear()
             self.refresh_view()
 
     def _update_progress_label(self) -> None:
@@ -742,7 +746,6 @@ class MainWindow(ctk.CTk):
             self._set_busy(self.core.fetching)
             self.progress.set(1)
             self._progress = (d.get("done", 0), d.get("total", 0), d.get("alive", 0))
-            self._pending_check_rows.clear()
             self._log(f"{d.get('message')}: проверено {d.get('done')}, рабочих {d.get('alive')}", "ok")
             self._finish_check_refresh()
         elif k == "activated":
