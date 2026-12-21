@@ -218,7 +218,7 @@ class MainWindow(ctk.CTk):
             self.folder_btns[fid] = b
         info = ctk.CTkFrame(side, fg_color="transparent")
         info.pack(side="bottom", fill="x", padx=14, pady=12)
-        self.lbl_myip = ctk.CTkLabel(info, text="Мой IP: определяю…", font=self.f_small,
+        self.lbl_myip = ctk.CTkLabel(info, text="IP пользователя не запрашивается автоматически", font=self.f_small,
                                      text_color=self.pal["dim"], anchor="w", justify="left")
         self.lbl_myip.pack(anchor="w")
         self.lbl_sources = ctk.CTkLabel(info, text="", font=self.f_small,
@@ -698,10 +698,7 @@ class MainWindow(ctk.CTk):
 
     def _handle(self, ev) -> None:
         k, d = ev.kind, ev.data
-        if k == "myip":
-            ip = d.get("ip") or "не удалось определить"
-            self.lbl_myip.configure(text=f"Мой IP: {ip}")
-        elif k == "source_done":
+        if k == "source_done":
             src = d.get("source")
             if d.get("error"):
                 self._log(f"{src.name}: {d['error']}", "warn")
