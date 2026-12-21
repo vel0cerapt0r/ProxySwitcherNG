@@ -1,7 +1,7 @@
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(1, 6, 13, 0),
-    prodvers=(1, 6, 13, 0),
+    filevers=(1, 6, 14, 0),
+    prodvers=(1, 6, 14, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -14,11 +14,11 @@ VSVersionInfo(
       StringTable('040904B0', [
         StringStruct('CompanyName', 'ProxySwitcherNG'),
         StringStruct('FileDescription', 'Proxy Switcher NG'),
-        StringStruct('FileVersion', '1.6.13'),
+        StringStruct('FileVersion', '1.6.14'),
         StringStruct('InternalName', 'ProxySwitcherNG'),
         StringStruct('OriginalFilename', 'ProxySwitcherNG.exe'),
         StringStruct('ProductName', 'Proxy Switcher NG'),
-        StringStruct('ProductVersion', '1.6.13'),
+        StringStruct('ProductVersion', '1.6.14'),
         StringStruct('LegalCopyright', 'Copyright (c) ProxySwitcherNG')
       ])
     ]),

@@ -1136,3 +1136,18 @@ class TestConservativeNetworkPolicy(unittest.TestCase):
         source = (Path(__file__).resolve().parent.parent / "app" / "core.py").read_text("utf-8")
         self.assertNotIn("self.detect_my_ip_async()", source)
         self.assertNotIn("def detect_my_ip_async", source)
+
+
+class TestPortableBuildPolicy(unittest.TestCase):
+    def test_build_uses_checked_in_minimal_spec_and_separate_output_dirs(self):
+        root = Path(__file__).resolve().parent.parent
+        build = (root / "build.bat").read_text("utf-8-sig")
+        spec = (root / "ProxySwitcherNG.spec").read_text("utf-8")
+        self.assertIn("ProxySwitcherNG.spec", build)
+        self.assertIn("dist_portable_audit", build)
+        self.assertNotIn("--collect-all", build)
+        self.assertNotIn("del /q ProxySwitcherNG.spec", build)
+        self.assertIn("hiddenimports = ['pystray._win32']", spec)
+        self.assertIn("collect_data_files('customtkinter')", spec)
+        self.assertIn("upx=False", spec)
+        self.assertNotIn("collect_all(", spec)
