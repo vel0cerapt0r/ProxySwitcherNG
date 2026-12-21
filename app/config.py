@@ -12,7 +12,7 @@ from pathlib import Path
 
 APP_NAME = "ProxySwitcherNG"
 APP_TITLE = "Proxy Switcher NG"
-APP_VERSION = "1.6.13"
+APP_VERSION = "1.6.14"
 
 
 def data_dir() -> Path:
