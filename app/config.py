@@ -12,7 +12,7 @@ from pathlib import Path
 
 APP_NAME = "ProxySwitcherNG"
 APP_TITLE = "Proxy Switcher NG"
-APP_VERSION = "1.6.17"
+APP_VERSION = "1.6.18"
 
 
 def data_dir() -> Path:
@@ -71,7 +71,7 @@ DEFAULTS: dict = {
         "countries": [],
         "schemes": ["http", "https", "socks4", "socks5"],
         "only_favorites": False,
-        "require_https": True,
+        "require_https": False,
         "health_check_sec": 20,
         "fail_threshold": 2,
         "avoid_repeat": True,
@@ -137,9 +137,11 @@ class Settings:
                 self.data.setdefault("checker", {})["auto_detect_type"] = False
                 self.data["network_safety_profile_version"] = 1
             if safety_version < 2:
-                # A proxy is not suitable for normal browsing unless its HTTPS tunnel passed.
-                self.data.setdefault("rotation", {})["require_https"] = True
                 self.data["network_safety_profile_version"] = 2
+            if safety_version < 3:
+                # Restore legacy connection behavior: HTTPS CONNECT is optional, not a global gate.
+                self.data.setdefault("rotation", {})["require_https"] = False
+                self.data["network_safety_profile_version"] = 3
                 self.save()
 
     def save(self) -> None:

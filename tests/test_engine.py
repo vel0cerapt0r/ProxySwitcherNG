@@ -1170,15 +1170,30 @@ class TestHttpsActivationPolicy(unittest.TestCase):
         self.assertFalse(rotator.activate(proxy))
         self.assertIsNone(gateway.get_upstream())
 
-    def test_existing_profile_migration_requires_https_by_default(self):
+    def test_existing_profile_migration_restores_legacy_connection_behavior(self):
         path = Path(tempfile.mkdtemp()) / "config.json"
         path.write_text(json.dumps({
-            "network_safety_profile_version": 1,
-            "rotation": {"require_https": False},
+            "network_safety_profile_version": 2,
+            "rotation": {"require_https": True},
         }), encoding="utf-8")
         settings = Settings(path=path)
-        self.assertTrue(settings.get("rotation.require_https"))
-        self.assertEqual(settings.get("network_safety_profile_version"), 2)
+        self.assertFalse(settings.get("rotation.require_https"))
+        self.assertEqual(settings.get("network_safety_profile_version"), 3)
+
+    def test_http_proxy_activates_by_default_without_https_connect(self):
+        settings = Settings(path=Path(tempfile.mkdtemp()) / "config.json")
+        self.assertFalse(settings.get("rotation.require_https"))
+        gateway = LocalProxyGateway(port=0, socks_port=0)
+        self.addCleanup(gateway.stop)
+        proxy = Proxy("192.0.2.91", 8080, "http")
+        proxy.status = ALIVE
+        proxy.latency_ms = 100
+        proxy.https_ok = False
+        rotator = Rotator(ProxyStore(), settings, gateway, lambda *args, **kwargs: None)
+
+        self.assertTrue(rotator.activate(proxy))
+        self.assertIs(gateway.get_upstream(), proxy)
+        self.assertTrue(rotator.deactivate())
 
 
 class TestCheckCompletionRefreshPolicy(unittest.TestCase):

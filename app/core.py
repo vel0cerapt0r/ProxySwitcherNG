@@ -320,7 +320,7 @@ class Core:
 
     # ---------- утилиты ----------
     def best_proxy(self) -> Optional[Proxy]:
-        require_https = bool(self.settings.get("rotation.require_https", True))
+        require_https = bool(self.settings.get("rotation.require_https", False))
         alive = [p for p in self.store.all()
                  if p.status == ALIVE and (not require_https or p.https_ok)]
         alive.sort(key=lambda p: p.quality(), reverse=True)
