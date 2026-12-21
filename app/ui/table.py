@@ -175,13 +175,37 @@ class ProxyTable(ttk.Frame):
                 self.after(1, lambda: apply_batch(end))
                 return
 
-            # One Tcl operation applies the final order after row updates complete.
-            if list(self.tree.get_children("")) != desired:
-                self.tree.set_children("", *desired)
+            current = list(self.tree.get_children(""))
+            if current != desired:
+                reorder_batch(current, desired, 0)
+                return
+            finish_sync()
+
+        def finish_sync() -> None:
+            if generation != self._sync_generation:
+                return
             if selected:
                 kids = [key for key in selected if self.tree.exists(key)]
                 self.tree.selection_set(kids)
             self._update_headings()
+
+        def reorder_batch(current: list[str], desired_order: list[str], offset: int) -> None:
+            if generation != self._sync_generation:
+                return
+            end = min(offset + batch_size, len(desired_order))
+            for index in range(offset, end):
+                key = desired_order[index]
+                if index < len(current) and current[index] == key:
+                    continue
+                if key in current:
+                    current.remove(key)
+                current.insert(index, key)
+                if self.tree.exists(key):
+                    self.tree.move(key, "", index)
+            if end < len(desired_order):
+                self.after(1, lambda: reorder_batch(current, desired_order, end))
+            else:
+                finish_sync()
 
         apply_batch()
 
