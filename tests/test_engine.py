@@ -180,6 +180,28 @@ class TestAutoRefresh(unittest.TestCase):
         self.assertEqual(core._auto_refresh_due, 3701.0)
 
 
+class TestBrowserBridgeStartup(unittest.TestCase):
+    def test_optional_bridge_stays_stopped_when_disabled(self):
+        core = Core.__new__(Core)
+        core.browser_proxy_enabled = False
+        core.browser_bridge = SimpleNamespace(
+            start=lambda: self.fail("Browser Bridge must not start while disabled")
+        )
+        core.events = []
+        core.emit = lambda kind, **data: core.events.append((kind, data))
+        self.assertFalse(core._start_browser_bridge())
+        self.assertEqual(core.events, [])
+
+    def test_optional_bridge_starts_when_enabled(self):
+        core = Core.__new__(Core)
+        core.browser_proxy_enabled = True
+        core.browser_bridge = SimpleNamespace(start=lambda: (True, "started"))
+        core.events = []
+        core.emit = lambda kind, **data: core.events.append((kind, data))
+        self.assertTrue(core._start_browser_bridge())
+        self.assertEqual(core.events, [("log", {"message": "started"})])
+
+
 # ------------------------------------------------------------------ моки
 def _http_response(path: str, headers: dict, inject_leak: bool = False) -> bytes:
     if path.startswith("/204"):

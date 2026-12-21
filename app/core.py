@@ -61,8 +61,7 @@ class Core:
         self.browser_bridge = BrowserBridgeServer(
             self._browser_bridge_status, port=int(self.settings.get("gateway.bridge_port", 17892) or 17892)
         )
-        bridge_ok, bridge_message = self.browser_bridge.start()
-        self.emit("log" if bridge_ok else "error", message=bridge_message)
+        self._start_browser_bridge()
         self.rotator = Rotator(self.store, self.settings, self.gateway, self._rotator_event, self.system_proxy)
         self.rotator.enabled = bool(self.settings.get("rotation.enabled", False))
         self.check_job: Optional[checker.CheckJob] = None
@@ -224,6 +223,14 @@ class Core:
 
     def deactivate(self) -> bool:
         return self.rotator.deactivate()
+
+    def _start_browser_bridge(self) -> bool:
+        """Start the optional browser companion only when the user enabled it."""
+        if not self.browser_proxy_enabled:
+            return False
+        ok, message = self.browser_bridge.start()
+        self.emit("log" if ok else "error", message=message)
+        return bool(ok)
 
     def _browser_bridge_status(self) -> dict:
         return {
