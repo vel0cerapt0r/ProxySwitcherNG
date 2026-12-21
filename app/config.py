@@ -35,10 +35,10 @@ def resource_path(rel: str) -> Path:
 
 DEFAULTS: dict = {
     "checker": {
-        "workers": 8,
+        "workers": 1,
         "timeout_ms": 8000,
         "retries": 1,
-        "auto_detect_type": True,
+        "auto_detect_type": False,
         "check_https": True,
         "check_post": False,
         "check_anonymity": True,
@@ -128,6 +128,15 @@ class Settings:
                         self.path.replace(backup)
                     except OSError:
                         pass
+
+            # One-time conservative migration for profiles created by older builds.
+            safety_version = int(self.data.get("network_safety_profile_version", 0) or 0)
+            if safety_version < 1:
+                self.data.setdefault("fetch", {})["auto_check"] = False
+                self.data.setdefault("checker", {})["workers"] = 1
+                self.data.setdefault("checker", {})["auto_detect_type"] = False
+                self.data["network_safety_profile_version"] = 1
+                self.save()
 
     def save(self) -> None:
         with self.lock:
