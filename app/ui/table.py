@@ -133,6 +133,47 @@ class ProxyTable(ttk.Frame):
                 self.tree.selection_set(kids)
         self._update_headings()
 
+    def sync_data(self, proxies: list[Proxy], keep_selection: bool = True) -> None:
+        """Synchronize filtered rows without clearing and rebuilding the whole Treeview."""
+        selected = set(self.selected_keys()) if keep_selection else set()
+        self._data = list(proxies)
+        self._sort_data()
+        visible = self._data[:MAX_ROWS]
+        visible_keys = {p.key for p in visible}
+        self.cap_notice = (f"показаны первые {MAX_ROWS} из {len(self._data)} — уточните фильтр"
+                           if len(self._data) > MAX_ROWS else "")
+
+        # Remove only rows that no longer belong in the visible slice.
+        for key in list(self.rows):
+            if key not in visible_keys:
+                if self.tree.exists(key):
+                    self.tree.delete(key)
+                self.rows.pop(key, None)
+
+        # Update existing rows and insert newcomers; no full-tree delete.
+        for proxy in visible:
+            if self.tree.exists(proxy.key):
+                self.rows[proxy.key] = proxy
+                self.tree.item(proxy.key, values=self._values(proxy), tags=self._tags(proxy))
+            else:
+                self._insert(proxy)
+
+        # Reorder only when the current order differs from the desired order.
+        current = list(self.tree.get_children(""))
+        for index, proxy in enumerate(visible):
+            key = proxy.key
+            if index < len(current) and current[index] == key:
+                continue
+            if key in current:
+                current.remove(key)
+            self.tree.move(key, "", index)
+            current.insert(index, key)
+
+        if selected:
+            kids = [key for key in selected if self.tree.exists(key)]
+            self.tree.selection_set(kids)
+        self._update_headings()
+
     def _insert(self, p: Proxy) -> None:
         try:
             self.tree.insert("", "end", iid=p.key, values=self._values(p), tags=self._tags(p))
